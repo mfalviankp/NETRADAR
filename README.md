@@ -6,96 +6,167 @@
 
 ## 📖 Deskripsi Project
 
-NETRADAR merupakan aplikasi monitoring jaringan berbasis web yang dirancang untuk memantau kondisi koneksi Wi-Fi, antarmuka jaringan, penggunaan sumber daya perangkat, serta performa jaringan secara real-time.
+NETRADAR merupakan aplikasi Network Observability
+berbasis web yang dirancang untuk memantau kondisi
+koneksi Wi-Fi, antarmuka jaringan, sumber daya perangkat,
+dan performa jaringan secara real-time.
 
-Aplikasi ini dikembangkan untuk membantu pengguna memahami kondisi jaringan yang sedang digunakan, mengidentifikasi gangguan konektivitas, dan mendeteksi anomali jaringan melalui dashboard yang informatif dan interaktif.
+Aplikasi ini menggunakan data aktual yang diperoleh
+langsung dari sistem operasi Windows tanpa memerlukan
+perangkat jaringan tambahan.
 
-NETRADAR menggunakan data aktual yang diperoleh langsung dari perangkat pengguna tanpa memerlukan infrastruktur jaringan tambahan.
+NETRADAR dikembangkan untuk membantu pengguna memahami
+kondisi jaringan, melakukan network troubleshooting,
+serta mendeteksi gangguan dan anomali jaringan.
 
 ## 🎯 Tujuan Pengembangan
 
 - Memantau kondisi jaringan secara real-time.
-- Menampilkan informasi koneksi Wi-Fi secara detail.
-- Menganalisis performa dan kualitas koneksi jaringan.
-- Mendeteksi anomali serta gangguan jaringan.
-- Mempermudah proses network troubleshooting.
-- Mengembangkan implementasi Network Observability.
+- Mengidentifikasi informasi koneksi Wi-Fi.
+- Menganalisis kualitas dan performa jaringan.
+- Mempermudah network troubleshooting.
+- Mendeteksi anomali jaringan secara otomatis.
+- Mengimplementasikan konsep Network Observability.
 
-## 🛠️ Teknologi yang Digunakan
+## 🛠️ Technology Stack
 
 | Teknologi | Kegunaan |
 |---|---|
-| Python | Pengumpulan dan pengolahan data jaringan |
-| FastAPI | Pengembangan backend dan REST API |
-| React | Pengembangan antarmuka pengguna |
+| Python | Pengumpulan dan pengolahan data |
+| FastAPI | Backend dan REST API |
+| React | Frontend dashboard |
 | TypeScript | Bahasa pemrograman frontend |
 | Vite | Development server dan build tool |
-| Tailwind CSS | Desain antarmuka dashboard |
-| Psutil | Pengambilan statistik sistem dan jaringan |
-| Axios | Komunikasi frontend dan backend |
-| Recharts | Visualisasi grafik jaringan (direncanakan) |
-| SQLite | Penyimpanan histori monitoring (direncanakan) |
+| Tailwind CSS | Desain antarmuka |
+| Psutil | Monitoring sistem dan jaringan |
+| Axios | Komunikasi API |
+| Windows PowerShell | Pengambilan konfigurasi jaringan |
+| Netsh | Pengambilan informasi wireless |
+| Recharts | Visualisasi grafik (direncanakan) |
+| WebSocket | Telemetri real-time (direncanakan) |
+| SQLite | Penyimpanan histori (direncanakan) |
 
 ## ✅ Fitur yang Telah Diimplementasikan
 
-- Monitoring penggunaan CPU secara real-time.
-- Monitoring penggunaan RAM secara real-time.
-- Informasi sistem operasi dan arsitektur perangkat.
-- Deteksi antarmuka jaringan.
+### 1. System Monitoring
+
+- Monitoring penggunaan CPU.
+- Monitoring penggunaan RAM.
+- Informasi hostname.
+- Informasi sistem operasi.
+- Informasi arsitektur perangkat.
+- Monitoring status backend.
+- Pembaruan data otomatis.
+
+### 2. Network Interface Monitoring
+
+- Deteksi network interface.
 - Monitoring status interface UP/DOWN.
 - Informasi alamat IPv4.
-- Informasi Link Speed.
-- Informasi Maximum Transmission Unit (MTU).
-- Monitoring status backend.
-- Pembaruan data otomatis setiap 3 detik.
-- Integrasi frontend dan backend melalui REST API.
+- Informasi link speed.
+- Informasi MTU.
+- Deteksi interface fisik dan virtual.
 
-## 🚀 Rencana Pengembangan Fitur
+### 3. Wi-Fi Intelligence
 
-- Wi-Fi Intelligence Collector.
-- Monitoring SSID dan BSSID.
-- Monitoring kekuatan sinyal Wi-Fi.
-- Analisis frekuensi dan channel Wi-Fi.
-- Monitoring trafik download dan upload.
-- Monitoring latency, jitter, dan packet loss.
-- Wi-Fi Analyzer.
-- Network Device Discovery.
-- Speed Test.
-- Ping dan Traceroute.
-- DNS Lookup.
-- Network Anomaly Detection.
-- Sistem peringatan otomatis.
-- Riwayat monitoring jaringan.
-- Ekspor laporan jaringan.
+- Deteksi SSID.
+- Deteksi BSSID.
+- Informasi wireless adapter.
+- Informasi MAC address.
+- Monitoring signal strength.
+- Monitoring RSSI dalam dBm.
+- Deteksi frequency band.
+- Deteksi Wi-Fi channel.
+- Informasi receive rate.
+- Informasi transmit rate.
+- Deteksi radio type.
+- Informasi authentication protocol.
+- Informasi encryption.
+- Informasi network type.
+- Informasi connection mode.
+- Monitoring status koneksi Wi-Fi.
+
+### 4. Network Configuration
+
+- IPv4 Address.
+- Default Gateway.
+- DNS Server.
+- Subnet Mask.
+- Prefix Length.
+- Network Address.
+- Broadcast Address.
+- CIDR.
+- IP Assignment.
+- Total IP Addresses.
+- Interface Index.
+
+## 🔄 Mekanisme Monitoring
+
+| Data | Jeda Pembaruan |
+|---|---|
+| CPU dan RAM | 3 detik |
+| Network Interfaces | 3 detik |
+| Wi-Fi Information | 5 detik |
+| Network Configuration | 20 detik |
+
+Jeda pembaruan dihitung setelah request sebelumnya
+selesai diproses.
+
+Seluruh data diperoleh dari perangkat pengguna
+melalui REST API tanpa menggunakan data dummy.
+
+## 🔌 API Endpoints
+
+| Method | Endpoint | Fungsi |
+|---|---|---|
+| GET | / | Informasi aplikasi |
+| GET | /api/health | Status kesehatan backend |
+| GET | /api/system | Informasi sistem |
+| GET | /api/network/interfaces | Informasi interface |
+| GET | /api/network/wifi | Informasi Wi-Fi |
+| GET | /api/network/configuration | Konfigurasi jaringan |
+
+Dokumentasi API tersedia melalui Swagger UI:
+
+http://127.0.0.1:8000/docs
 
 ## 📁 Struktur Project
 
+```text
 NETRADAR/
 ├── backend/
 │   ├── app/
 │   │   ├── collectors/
+│   │   │   ├── wifi_collector.py
+│   │   │   └── network_collector.py
 │   │   ├── detectors/
 │   │   ├── models/
 │   │   ├── routes/
+│   │   │   └── network_routes.py
 │   │   ├── services/
 │   │   └── main.py
 │   ├── tests/
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
+│   │   ├── components/
+│   │   │   └── WifiPanel.tsx
+│   │   ├── services/
+│   │   │   └── api.ts
+│   │   ├── App.tsx
+│   │   ├── index.css
+│   │   └── main.tsx
 │   ├── public/
 │   ├── package.json
 │   └── vite.config.ts
-├── database/
-├── docs/
-├── scripts/
 ├── .gitignore
 └── README.md
+```
 
 ## 📋 Roadmap Pengembangan
 
 - [x] Tahap 1 - Project Planning & Environment Setup
-- [ ] Tahap 2 - Wi-Fi Intelligence Collector
+- [x] Tahap 2 - Wi-Fi Intelligence Collector
 - [ ] Tahap 3 - Real-Time Traffic Monitoring
 - [ ] Tahap 4 - Professional Dashboard UI/UX
 - [ ] Tahap 5 - Wi-Fi Analyzer & Device Discovery
@@ -104,15 +175,13 @@ NETRADAR/
 - [ ] Tahap 8 - History & Reporting
 - [ ] Tahap 9 - Testing & Final Release
 
-## ⚙️ Panduan Menjalankan Aplikasi
+## ⚙️ Panduan Instalasi
 
 ### Prasyarat
 
-Pastikan perangkat telah memiliki:
-
 - Windows 10/11
 - Python 3.13
-- Node.js 22 atau versi yang kompatibel
+- Node.js 22.12+ atau versi yang kompatibel
 - npm
 - Git
 
@@ -132,17 +201,9 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Backend dapat diakses melalui:
-
-http://127.0.0.1:8000
-
-Dokumentasi API:
-
-http://127.0.0.1:8000/docs
-
 ### 3. Menjalankan Frontend
 
-Buka terminal baru dari direktori utama NETRADAR.
+Buka terminal baru dari direktori utama project.
 
 ```powershell
 cd frontend
@@ -150,36 +211,66 @@ npm.cmd install
 npm.cmd run dev
 ```
 
-### 4. Membuka Dashboard
+### 4. Mengakses Dashboard
 
 Buka alamat yang ditampilkan pada terminal Vite.
 
-http://localhost:5173
+http://127.0.0.1:5173
 
 Pastikan backend dan frontend berjalan secara bersamaan.
 
+## 🧪 Pengujian
+
+Production build frontend berhasil dijalankan
+menggunakan TypeScript dan Vite.
+
+```powershell
+npm.cmd run build
+```
+
+Pengujian kondisi disconnect, reconnect, dan recovery
+dilakukan secara bertahap selama pengembangan.
+
 ## 🔒 Privasi dan Keamanan
 
-NETRADAR dirancang untuk melakukan monitoring jaringan secara lokal.
+NETRADAR dirancang untuk melakukan monitoring
+secara lokal pada perangkat pengguna.
 
-Pengumpulan informasi jaringan dilakukan pada perangkat pengguna. Pemindaian aktif terhadap perangkat lain hanya boleh dilakukan pada jaringan yang dimiliki atau telah memperoleh izin dari pengelola jaringan.
+Backend berjalan pada alamat loopback 127.0.0.1.
 
-Aplikasi ini dikembangkan untuk tujuan edukasi, penelitian, monitoring, dan troubleshooting jaringan.
+Data seperti SSID, BSSID, MAC address, hostname,
+dan konfigurasi IP tidak boleh dipublikasikan
+tanpa pertimbangan privasi.
+
+Pemindaian aktif terhadap jaringan lain hanya boleh
+dilakukan dengan izin pemilik atau pengelola jaringan.
+
+## ⚠️ Batasan Aplikasi
+
+- Saat ini dioptimalkan untuk Windows.
+- Link speed berbeda dengan kecepatan internet aktual.
+- Informasi jaringan bergantung pada akses dan
+  kemampuan sistem operasi.
+- Monitoring tidak mencakup seluruh trafik pengguna
+  lain dalam jaringan.
+- Informasi konfigurasi IP dapat memiliki jeda
+  pembaruan ketika pengguna berpindah jaringan.
+- Dukungan Windows dengan bahasa selain Inggris
+  belum divalidasi.
 
 ## 📊 Status Pengembangan
 
-- Versi: 0.1.0
+- Versi pengembangan: 0.2.0
+- Tahap implementasi: 2 dari 9
 - Status: Dalam Pengembangan
-- Tahap Selesai: 1 dari 9
-- Platform Utama: Windows
-
-Project ini akan terus dikembangkan secara bertahap hingga menjadi aplikasi Network Observability yang lebih lengkap.
+- Platform utama: Windows
 
 ## 👨‍💻 Pengembang
 
 **Muhammad Falvian Kemal Pasha**
 
 Mahasiswa Teknik Informatika
+
 Universitas Brawijaya
 
 Peminatan Jaringan Komputer
@@ -189,4 +280,6 @@ Peminatan Jaringan Komputer
 
 ---
 
-**NETRADAR — Know Your Network. Detect Anomalies. Stay Connected.**
+**NETRADAR**
+
+Know Your Network. Detect Anomalies. Stay Connected.
