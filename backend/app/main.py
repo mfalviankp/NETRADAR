@@ -5,6 +5,9 @@ import platform
 import socket
 from datetime import datetime, timezone
 
+from app.routes.network_routes import router as network_router
+
+
 app = FastAPI(
     title="NETRADAR API",
     description="Real-Time Wi-Fi Intelligence & Network Monitoring",
@@ -21,6 +24,8 @@ app.add_middleware(
     allow_methods=["GET"],
     allow_headers=["*"]
 )
+
+app.include_router(network_router)
 
 
 @app.get("/")
