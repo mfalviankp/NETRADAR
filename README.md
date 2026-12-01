@@ -42,8 +42,10 @@ serta mendeteksi gangguan dan anomali jaringan.
 | Axios | Komunikasi API |
 | Windows PowerShell | Pengambilan konfigurasi jaringan |
 | Netsh | Pengambilan informasi wireless |
-| Recharts | Visualisasi grafik (direncanakan) |
-| WebSocket | Telemetri real-time (direncanakan) |
+| Recharts | Visualisasi grafik trafik real-time |
+| WebSocket | Streaming data telemetri |
+| Asyncio | Pengambilan data secara asynchronous |
+| .NET Ping | Pengukuran latency berbasis ICMP |
 | SQLite | Penyimpanan histori (direncanakan) |
 
 ## ✅ Fitur yang Telah Diimplementasikan
@@ -100,6 +102,37 @@ serta mendeteksi gangguan dan anomali jaringan.
 - Total IP Addresses.
 - Interface Index.
 
+### 5. Real-Time Traffic Monitoring
+
+- Monitoring download dan upload aktual dalam Mbps.
+- Monitoring total data received dan sent.
+- Monitoring penggunaan data kumulatif interface.
+- Monitoring jumlah paket jaringan.
+- Monitoring network errors dan dropped packets.
+- Grafik bandwidth real-time.
+- Visualisasi 60 sampel trafik terakhir.
+
+### 6. Network Quality Monitoring
+
+- Pengukuran latency menuju default gateway.
+- Pengukuran latency menuju internet (1.1.1.1).
+- Monitoring minimum dan maximum RTT.
+- Perhitungan jitter.
+- Perhitungan packet loss berbasis ICMP.
+- Deteksi default gateway secara otomatis.
+- Monitoring keterjangkauan target jaringan.
+
+### 7. Real-Time Telemetry
+
+- Centralized telemetry sampling.
+- Independent traffic and latency collectors.
+- Telemetry data caching.
+- WebSocket data streaming.
+- Automatic WebSocket reconnection.
+- Pencegahan duplikasi sampel grafik.
+- Penanganan kondisi disconnect dan reconnect.
+- Visualisasi data menggunakan Recharts.
+
 ## 🔄 Mekanisme Monitoring
 
 | Data | Jeda Pembaruan |
@@ -117,14 +150,20 @@ melalui REST API tanpa menggunakan data dummy.
 
 ## 🔌 API Endpoints
 
-| Method | Endpoint | Fungsi |
+## API Endpoints
+
+| Protocol | Endpoint | Fungsi |
 |---|---|---|
 | GET | / | Informasi aplikasi |
-| GET | /api/health | Status kesehatan backend |
+| GET | /api/health | Status backend |
 | GET | /api/system | Informasi sistem |
 | GET | /api/network/interfaces | Informasi interface |
 | GET | /api/network/wifi | Informasi Wi-Fi |
 | GET | /api/network/configuration | Konfigurasi jaringan |
+| GET | /api/network/traffic | Statistik trafik |
+| GET | /api/network/latency | Kualitas koneksi |
+| GET | /api/network/telemetry | Gabungan data telemetri |
+| WS | /api/network/ws | Real-time telemetry streaming |
 
 Dokumentasi API tersedia melalui Swagger UI:
 
@@ -165,9 +204,11 @@ NETRADAR/
 
 ## 📋 Roadmap Pengembangan
 
+## Roadmap Pengembangan
+
 - [x] Tahap 1 - Project Planning & Environment Setup
 - [x] Tahap 2 - Wi-Fi Intelligence Collector
-- [ ] Tahap 3 - Real-Time Traffic Monitoring
+- [x] Tahap 3 - Real-Time Traffic Monitoring
 - [ ] Tahap 4 - Professional Dashboard UI/UX
 - [ ] Tahap 5 - Wi-Fi Analyzer & Device Discovery
 - [ ] Tahap 6 - Network Diagnostics
@@ -258,12 +299,14 @@ dilakukan dengan izin pemilik atau pengelola jaringan.
 - Dukungan Windows dengan bahasa selain Inggris
   belum divalidasi.
 
-## 📊 Status Pengembangan
+## Status Pengembangan
 
-- Versi pengembangan: 0.2.0
-- Tahap implementasi: 2 dari 9
+- Versi pengembangan: 0.3.0
+- Tahap implementasi: 3 dari 9
 - Status: Dalam Pengembangan
 - Platform utama: Windows
+- Data source: Real Network Telemetry
+- Communication: REST API & WebSocket
 
 ## 👨‍💻 Pengembang
 

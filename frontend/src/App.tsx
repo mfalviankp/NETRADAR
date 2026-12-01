@@ -20,6 +20,7 @@ import type {
 } from './services/api'
 
 import WifiPanel from './components/WifiPanel'
+import TrafficPanel from './components/TrafficPanel'
 
 function App() {
   const [system, setSystem] = useState<SystemInfo | null>(null)
@@ -225,6 +226,8 @@ function App() {
         {/* ================= WI-FI INTELLIGENCE ================= */}
 
         <WifiPanel />
+
+        <TrafficPanel />
 
         {/* ================= SYSTEM INFORMATION ================= */}
 
