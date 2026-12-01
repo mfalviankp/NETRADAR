@@ -1,461 +1,360 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from "react";
+
 import {
-  Radar,
-  Cpu,
-  MemoryStick,
-  Server,
-  Network,
-  Monitor,
-} from 'lucide-react'
+  Activity,
+  Clock,
+  AlertTriangle,
+} from "lucide-react";
 
 import {
   getHealth,
   getSystemInfo,
   getNetworkInterfaces,
-} from './services/api'
+  getWifiInfo,
+} from "./services/api";
 
 import type {
   SystemInfo,
   NetworkInterface,
-} from './services/api'
+} from "./services/api";
 
-import WifiPanel from './components/WifiPanel'
-import TrafficPanel from './components/TrafficPanel'
+import DashboardLayout from "./layouts/DashboardLayout";
+
+import OverviewPanel from "./components/OverviewPanel";
+import WifiPanel from "./components/WifiPanel";
+import TrafficPanel from "./components/TrafficPanel";
+import SystemPanel from "./components/SystemPanel";
+
+import { useTelemetry } from "./hooks/useTelemetry";
+import { usePolling } from "./hooks/usePolling";
+
+
+// ==========================================
+// MAIN APPLICATION
+// ==========================================
 
 function App() {
-  const [system, setSystem] = useState<SystemInfo | null>(null)
 
-  const [interfaces, setInterfaces] = useState<NetworkInterface[]>([])
+  // SHARED WEBSOCKET CONNECTION
 
-  const [connected, setConnected] = useState(false)
+  const stream = useTelemetry();
 
-  const [lastUpdate, setLastUpdate] = useState('--')
 
-  const [error, setError] = useState(false)
+  // SHARED WIFI POLLING
 
-  // Mengambil data aktual dari backend
+  const wifiResult = usePolling(
+    getWifiInfo,
+    5000
+  );
+
+
+  // SYSTEM STATE
+
+  const [system, setSystem] =
+    useState<SystemInfo | null>(null);
+
+  const [interfaces, setInterfaces] =
+    useState<NetworkInterface[]>([]);
+
+  const [connected, setConnected] =
+    useState(false);
+
+  const [loading, setLoading] =
+    useState(true);
+
+  const [error, setError] =
+    useState(false);
+
+  const [lastUpdate, setLastUpdate] =
+    useState("--");
+
+
+  // ==========================================
+  // SYSTEM MONITORING
+  // ==========================================
+
   useEffect(() => {
-    let active = true
-    let timer: ReturnType<typeof setTimeout>
+    let active = true;
 
-    const fetchData = async () => {
+    let timer:
+      ReturnType<typeof setTimeout> | undefined;
+
+    async function fetchData() {
       try {
-        const [health, systemData, networkData] =
-          await Promise.all([
-            getHealth(),
-            getSystemInfo(),
-            getNetworkInterfaces(),
-          ])
+        const [
+          health,
+          systemData,
+          networkData,
+        ] = await Promise.all([
+          getHealth(),
+          getSystemInfo(),
+          getNetworkInterfaces(),
+        ]);
 
-        if (!active) return
+        if (!active) return;
 
-        setConnected(health.status === 'healthy')
-        setSystem(systemData)
-        setInterfaces(networkData)
-        setLastUpdate(new Date().toLocaleTimeString())
-        setError(false)
+        const healthy =
+          health.status === "healthy";
+
+        setConnected(healthy);
+
+        setSystem(systemData);
+
+        setInterfaces(networkData);
+
+        setLastUpdate(
+          new Date().toLocaleTimeString("id-ID")
+        );
+
+        setError(!healthy);
 
       } catch {
-        if (!active) return
+        if (!active) return;
 
-        setConnected(false)
-        setError(true)
+        setConnected(false);
+        setError(true);
 
       } finally {
         if (active) {
-          timer = setTimeout(fetchData, 3000)
+          setLoading(false);
+
+          timer = setTimeout(
+            fetchData,
+            3000
+          );
         }
       }
     }
 
-    fetchData()
+    fetchData();
 
     return () => {
-      active = false
-      clearTimeout(timer)
-    }
-  }, [])
+      active = false;
+      clearTimeout(timer);
+    };
+  }, []);
 
-  // Memfilter interface yang aktif
-  const activeInterfaces = interfaces.filter(
-    (item) => item.is_up === true
-  )
 
-  // Data kartu monitoring
-  const metrics = [
-    {
-      name: 'Backend Status',
-      value: connected ? 'Online' : 'Offline',
-      icon: Server,
-      color: connected ? 'text-green-400' : 'text-red-400',
-    },
-    {
-      name: 'CPU Usage',
-      value: system ? `${system.cpu_usage}%` : '--',
-      icon: Cpu,
-      color:
-        system && system.cpu_usage >= 85
-          ? 'text-red-400'
-          : 'text-slate-100',
-    },
-    {
-      name: 'Memory Usage',
-      value: system ? `${system.memory_usage}%` : '--',
-      icon: MemoryStick,
-      color:
-        system && system.memory_usage >= 85
-          ? 'text-yellow-400'
-          : 'text-slate-100',
-    },
-    {
-      name: 'Active Interfaces',
-      value: system ? activeInterfaces.length : '--',
-      icon: Network,
-      color: 'text-slate-100',
-    },
-  ]
+  // ==========================================
+  // DASHBOARD
+  // ==========================================
 
   return (
-    <div className="min-h-screen bg-[#0b1120] text-slate-200">
+    <DashboardLayout>
 
-      {/* ================= HEADER ================= */}
+      <main className="min-w-0 w-full space-y-8">
 
-      <header className="flex flex-wrap items-center
-        justify-between gap-4 border-b
-        border-slate-800 px-8 py-5">
+        {/* NETWORK OVERVIEW */}
 
-        <div className="flex items-center gap-3">
+        <section
+          id="overview"
+          className="min-w-0 scroll-mt-32 space-y-6"
+        >
 
-          <Radar className="h-10 w-10 text-cyan-400" />
+          {/* DASHBOARD HEADER */}
 
-          <div>
+          <header className="rounded-2xl border border-slate-800 bg-[#101827] p-5 sm:p-6">
 
-            <h1 className="text-2xl font-bold tracking-widest">
-              NETRADAR
-            </h1>
+            <div className="flex flex-wrap items-center justify-between gap-5">
 
-            <p className="text-xs text-slate-400">
-              Network Intelligence Dashboard
-            </p>
+              <div>
 
-          </div>
+                <div className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-widest text-cyan-400">
 
-        </div>
+                  <Activity className="h-4 w-4" />
 
-        {/* Backend Connection Status */}
+                  Network Observability
 
-        <div className="flex items-center gap-2">
+                </div>
 
-          <span className={`h-3 w-3 rounded-full ${
-            connected
-              ? 'animate-pulse bg-green-400'
-              : 'bg-red-400'
-          }`} />
+                <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
 
-          <span className="text-sm">
-            {connected
-              ? 'Backend Online'
-              : 'Backend Offline'}
-          </span>
+                  Network Overview
 
-        </div>
+                </h1>
 
-      </header>
+                <p className="mt-2 text-sm text-slate-400">
 
-      {/* ================= MAIN CONTENT ================= */}
+                  Real-time visibility into your network,
+                  wireless connection, and system performance.
 
-      <main className="mx-auto max-w-7xl p-4 md:p-8">
-
-        {/* Dashboard Title */}
-
-        <h2 className="text-3xl font-bold">
-          Network Overview
-        </h2>
-
-        <p className="mt-2 text-sm text-slate-400">
-          Real-time Wi-Fi intelligence and network monitoring
-        </p>
-
-        <p className="mt-1 text-xs text-slate-500">
-          Last updated: {lastUpdate}
-        </p>
-
-        {/* Error Notification */}
-
-        {error && (
-          <div className="mt-5 rounded-xl
-            border border-red-500/30
-            bg-red-500/10 p-4 text-red-400">
-
-            Backend unavailable.
-            Displayed system metrics may be outdated.
-
-          </div>
-        )}
-
-        {/* ================= METRIC CARDS ================= */}
-
-        <div className="mt-8 grid grid-cols-1 gap-5
-          sm:grid-cols-2 lg:grid-cols-4">
-
-          {metrics.map(({ name, value, icon: Icon, color }) => (
-
-            <div
-              key={name}
-              className="rounded-xl border border-slate-800
-                bg-slate-900 p-6 transition-colors
-                hover:border-cyan-500/40"
-            >
-
-              <Icon className="mb-4 h-7 w-7 text-cyan-400" />
-
-              <p className="text-sm text-slate-400">
-                {name}
-              </p>
-
-              <h3 className={`mt-2 text-2xl font-bold ${color}`}>
-                {value}
-              </h3>
-
-            </div>
-
-          ))}
-
-        </div>
-
-        {/* ================= WI-FI INTELLIGENCE ================= */}
-
-        <WifiPanel />
-
-        <TrafficPanel />
-
-        {/* ================= SYSTEM INFORMATION ================= */}
-
-        <section className="mt-8 rounded-xl border
-          border-slate-800 bg-slate-900 p-6">
-
-          <div className="flex items-center gap-3">
-
-            <Monitor className="text-cyan-400" />
-
-            <h3 className="text-xl font-semibold">
-              System Information
-            </h3>
-
-          </div>
-
-          <div className="mt-5 grid grid-cols-1 gap-5
-            md:grid-cols-2">
-
-            {[
-              ['Hostname', system?.hostname],
-              ['Operating System', system?.operating_system],
-              ['OS Version', system?.os_version],
-              ['Architecture', system?.architecture],
-            ].map(([label, value]) => (
-
-              <div key={label}>
-
-                <p className="text-sm text-slate-400">
-                  {label}
-                </p>
-
-                <p className="mt-1 break-words font-medium">
-                  {value ?? '--'}
                 </p>
 
               </div>
 
-            ))}
 
-          </div>
+              {/* BACKEND STATUS */}
 
-        </section>
+              <div
+                role="status"
+                className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium ${
+                  loading
+                    ? "border-amber-500/20 bg-amber-500/10 text-amber-400"
+                    : connected
+                    ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
+                    : "border-red-500/20 bg-red-500/10 text-red-400"
+                }`}
+              >
 
-        {/* ================= NETWORK INTERFACES ================= */}
+                <span className="h-2 w-2 rounded-full bg-current" />
 
-        <section className="mt-8 rounded-xl border
-          border-slate-800 bg-slate-900 p-6">
+                {loading
+                  ? "Connecting..."
+                  : connected
+                  ? "Backend Online"
+                  : "Backend Offline"}
 
-          <div className="flex flex-wrap items-center
-            justify-between gap-3">
-
-            <div className="flex items-center gap-3">
-
-              <Network className="text-cyan-400" />
-
-              <h3 className="text-xl font-semibold">
-                Network Interfaces
-              </h3>
+              </div>
 
             </div>
 
-            <span className="rounded-full bg-cyan-500/10
-              px-3 py-1 text-xs text-cyan-400">
 
-              {interfaces.length} Interfaces Detected
+            {/* LAST UPDATE */}
 
-            </span>
+            <div className="mt-5 flex items-center gap-2 border-t border-slate-800 pt-4 text-xs text-slate-500">
 
-          </div>
+              <Clock className="h-4 w-4" />
 
-          <div className="mt-5 overflow-x-auto">
+              Last system update: {lastUpdate}
 
-            <table className="w-full text-left text-sm">
+            </div>
 
-              {/* Table Header */}
+          </header>
 
-              <thead className="text-slate-400">
 
-                <tr className="border-b border-slate-700">
+          {/* ERROR NOTIFICATION */}
 
-                  <th className="p-3">Interface</th>
+          {error && (
 
-                  <th className="p-3">Status</th>
+            <div
+              role="alert"
+              className="flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-4"
+            >
 
-                  <th className="p-3">IPv4 Address</th>
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-400" />
 
-                  <th className="p-3">Link Speed</th>
+              <div>
 
-                  <th className="p-3">MTU</th>
+                <p className="font-medium text-red-400">
 
-                </tr>
+                  Backend connection unavailable
 
-              </thead>
+                </p>
 
-              {/* Table Body */}
+                <p className="mt-1 text-sm text-red-300/80">
 
-              <tbody>
+                  Some network information may be unavailable
+                  or outdated. NETRADAR will retry automatically.
 
-                {interfaces.map((item) => (
+                </p>
 
-                  <tr
-                    key={item.interface}
-                    className="border-b border-slate-800
-                      transition-colors hover:bg-slate-800/40"
-                  >
+              </div>
 
-                    <td className="p-3 font-medium">
-                      {item.interface}
-                    </td>
+            </div>
 
-                    {/* Interface Status */}
+          )}
 
-                    <td className="p-3">
 
-                      <span className={`inline-flex items-center
-                        gap-2 rounded-full px-3 py-1 text-xs ${
-                          item.is_up
-                            ? 'bg-green-500/10 text-green-400'
-                            : 'bg-slate-800 text-slate-400'
-                        }`}>
+          {/* OVERVIEW PANEL */}
 
-                        <span className={`h-2 w-2 rounded-full ${
-                          item.is_up
-                            ? 'bg-green-400'
-                            : 'bg-slate-500'
-                        }`} />
-
-                        {item.is_up === null
-                          ? 'Unknown'
-                          : item.is_up
-                            ? 'UP'
-                            : 'DOWN'}
-
-                      </span>
-
-                    </td>
-
-                    {/* IPv4 Address */}
-
-                    <td className="p-3">
-
-                      {item.addresses
-                        .filter(a => a.family === 'AF_INET')
-                        .map(a => a.address)
-                        .join(', ') || '--'}
-
-                    </td>
-
-                    {/* Link Speed */}
-
-                    <td className="p-3">
-
-                      {item.speed_mbps && item.speed_mbps > 0
-                        ? `${item.speed_mbps} Mbps`
-                        : '--'}
-
-                    </td>
-
-                    {/* MTU */}
-
-                    <td className="p-3">
-                      {item.mtu ?? '--'}
-                    </td>
-
-                  </tr>
-
-                ))}
-
-                {interfaces.length === 0 && (
-
-                  <tr>
-
-                    <td
-                      colSpan={5}
-                      className="p-6 text-center text-slate-500"
-                    >
-                      No network interfaces detected
-                    </td>
-
-                  </tr>
-
-                )}
-
-              </tbody>
-
-            </table>
-
-          </div>
+          <OverviewPanel
+            stream={stream}
+            system={system}
+            backendOnline={connected}
+            wifi={
+              wifiResult.error
+                ? null
+                : wifiResult.data
+            }
+          />
 
         </section>
 
-        {/* ================= FOOTER ================= */}
 
-        <footer className="mt-10 border-t
-          border-slate-800 py-6 text-center">
+        {/* WI-FI INTELLIGENCE */}
 
-          <p className="text-sm font-semibold tracking-widest
-            text-cyan-400">
+        <section
+          id="wifi"
+          className="min-w-0 scroll-mt-32"
+        >
 
-            NETRADAR
+          <WifiPanel wifiResult={wifiResult} />
 
-          </p>
+        </section>
 
-          <p className="mt-2 text-xs text-slate-500">
 
-            Know Your Network. Detect Anomalies. Stay Connected.
+        {/* REAL-TIME TRAFFIC MONITORING */}
 
-          </p>
+        <section
+          id="traffic"
+          className="min-w-0 scroll-mt-32"
+        >
 
-          <p className="mt-2 text-xs text-slate-600">
+          <TrafficPanel stream={stream} />
 
-            Real-Time Network Intelligence & Observability
+        </section>
 
-          </p>
 
-          <p className="mt-3 text-xs text-slate-600">
+        {/* SYSTEM AND INTERFACES */}
 
-            Version 0.1.0 — Under Development
+        <section
+          id="system"
+          className="min-w-0 scroll-mt-32"
+        >
 
-          </p>
+          <SystemPanel
+            system={system}
+            interfaces={interfaces}
+            backendOnline={connected}
+            loading={loading}
+          />
+
+        </section>
+
+
+        {/* FOOTER */}
+
+        <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800 py-6">
+
+          <div>
+
+            <p className="text-sm font-bold tracking-widest text-cyan-400">
+
+              NETRADAR
+
+            </p>
+
+            <p className="mt-2 text-xs text-slate-500">
+
+              Know Your Network. Detect Anomalies.
+              Stay Connected.
+
+            </p>
+
+          </div>
+
+          <div className="text-xs text-slate-500 sm:text-right">
+
+            <p>
+
+              Real-Time Network Intelligence & Observability
+
+            </p>
+
+            <p className="mt-2 text-slate-600">
+
+              Version 0.4.0 — Under Development
+
+            </p>
+
+          </div>
 
         </footer>
 
       </main>
 
-    </div>
-  )
+    </DashboardLayout>
+  );
 }
 
-export default App
+export default App;

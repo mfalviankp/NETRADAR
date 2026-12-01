@@ -1,490 +1,840 @@
-import { useEffect, useState } from 'react'
+import { memo } from "react";
 
 import {
   Wifi,
-  Signal,
-  Radio,
-  RadioTower,
+  Activity,
   ArrowDown,
   ArrowUp,
-  ShieldCheck,
   Network,
-} from 'lucide-react'
+  ShieldCheck,
+  Monitor,
+  Clock,
+} from "lucide-react";
 
-import {
-  getWifiInfo,
-  getNetworkConfiguration,
-} from '../services/api'
+import { getNetworkConfiguration } from "../services/api";
+import type { WifiInfo } from "../services/api";
+
+import { usePolling } from "../hooks/usePolling";
+import type { PollingResult } from "../hooks/usePolling";
+
 
 // ==========================================
-// AUTOMATIC DATA POLLING
+// TYPES
 // ==========================================
 
-function usePolling<T>(
-  loader: () => Promise<T>,
-  interval: number
-) {
-  const [data, setData] = useState<T | null>(null)
-  const [error, setError] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    let timer: ReturnType<typeof setTimeout>
-
-    const refresh = async () => {
-      try {
-        const result = await loader()
-
-        if (active) {
-          setData(result)
-          setError(false)
-        }
-      } catch {
-        if (active) {
-          setData(null)
-          setError(true)
-        }
-      } finally {
-        if (active) {
-          timer = setTimeout(refresh, interval)
-        }
-      }
-    }
-
-    refresh()
-
-    return () => {
-      active = false
-      clearTimeout(timer)
-    }
-  }, [loader, interval])
-
-  return { data, error }
+interface WifiPanelProps {
+  wifiResult: PollingResult<WifiInfo>;
 }
 
+interface DetailItem {
+  label: string;
+  value: unknown;
+}
+
+
 // ==========================================
-// DATA FORMATTER
+// DATA FORMATTING
 // ==========================================
 
-function formatValue(
-  value: string | number | null | undefined,
-  unit = ''
-) {
+function formatValue(value: unknown): string {
   if (
     value === null ||
     value === undefined ||
-    value === ''
+    value === ""
   ) {
-    return '--'
+    return "--";
   }
 
-  return `${value}${unit}`
+  if (Array.isArray(value)) {
+    return value.length
+      ? value.map(String).join(", ")
+      : "--";
+  }
+
+  if (
+    typeof value === "number" &&
+    !Number.isFinite(value)
+  ) {
+    return "--";
+  }
+
+  return String(value);
 }
 
+function formatNumber(
+  value: unknown,
+  unit: string
+): string {
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value)
+  ) {
+    return "--";
+  }
+
+  return `${value} ${unit}`;
+}
+
+function formatTime(value: unknown): string {
+  if (typeof value !== "string") {
+    return "--";
+  }
+
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime())
+    ? "--"
+    : date.toLocaleTimeString("id-ID");
+}
+
+function readField(
+  data: object | null | undefined,
+  ...keys: string[]
+): unknown {
+  if (!data) return null;
+
+  const fields = data as Record<string, unknown>;
+
+  for (const key of keys) {
+    const value = fields[key];
+
+    if (
+      value !== null &&
+      value !== undefined &&
+      value !== ""
+    ) {
+      return value;
+    }
+  }
+
+  return null;
+}
+
+
 // ==========================================
-// MAIN WIFI COMPONENT
+// REUSABLE DETAIL GRID
 // ==========================================
 
-function WifiPanel() {
+function DetailGrid({
+  items,
+}: {
+  items: DetailItem[];
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 
-  // Wi-Fi information: refresh every 5 seconds
-  const {
-    data: wifi,
-    error: wifiError,
-  } = usePolling(getWifiInfo, 5000)
+      {items.map((item) => (
+        <div
+          key={item.label}
+          className="min-w-0 rounded-xl border border-slate-800 bg-[#080e19] p-4"
+        >
+          <p className="text-xs text-slate-500">
+            {item.label}
+          </p>
 
-  // Network configuration: refresh every 20 seconds
-  const {
-    data: config,
-    error: configError,
-  } = usePolling(getNetworkConfiguration, 20000)
+          <p className="mt-2 break-words text-sm font-medium text-slate-200">
+            {formatValue(item.value)}
+          </p>
+        </div>
+      ))}
 
-  const connected = wifi?.connected === true
+    </div>
+  );
+}
 
-  // Signal strength validation
-  const signal =
-    connected && wifi?.signal_strength != null
-      ? Math.min(100, Math.max(0, wifi.signal_strength))
-      : null
 
-  // Signal strength color
-  const signalColor =
-    signal === null
-      ? 'bg-slate-600'
-      : signal >= 75
-        ? 'bg-green-400'
-        : signal >= 40
-          ? 'bg-yellow-400'
-          : 'bg-red-400'
+// ==========================================
+// SIGNAL GAUGE
+// ==========================================
 
-  // Connection status
-  const status =
-    wifiError || wifi?.status === 'unavailable'
-      ? 'Unavailable'
-      : !wifi
-        ? 'Loading'
-        : wifi.connected === true
-          ? 'Connected'
-          : wifi.connected === false
-            ? 'Disconnected'
-            : 'Unknown'
+function SignalGauge({
+  signal,
+}: {
+  signal: number | null;
+}) {
+  const validSignal =
+    signal !== null &&
+    Number.isFinite(signal)
+      ? Math.min(100, Math.max(0, signal))
+      : null;
 
-  // Wi-Fi metric cards
-  const metrics = [
-    {
-      name: 'RSSI',
-      value: formatValue(wifi?.rssi_dbm, ' dBm'),
-      icon: Signal,
-    },
-    {
-      name: 'Frequency Band',
-      value: formatValue(wifi?.band),
-      icon: Radio,
-    },
-    {
-      name: 'Channel',
-      value: formatValue(wifi?.channel),
-      icon: RadioTower,
-    },
-    {
-      name: 'Receive Rate',
-      value: formatValue(
-        wifi?.receive_rate_mbps,
-        ' Mbps'
-      ),
-      icon: ArrowDown,
-    },
-    {
-      name: 'Transmit Rate',
-      value: formatValue(
-        wifi?.transmit_rate_mbps,
-        ' Mbps'
-      ),
-      icon: ArrowUp,
-    },
-    {
-      name: 'Security',
-      value: formatValue(wifi?.authentication),
-      icon: ShieldCheck,
-    },
-  ]
+  const color =
+    validSignal === null
+      ? "#64748b"
+      : validSignal >= 75
+      ? "#22c55e"
+      : validSignal >= 40
+      ? "#fbbf24"
+      : "#ef4444";
 
-  // Wireless information
-  const wirelessDetails = [
-    ['SSID', wifi?.ssid],
-    ['BSSID', wifi?.bssid],
-    ['Interface', wifi?.interface],
-    ['Wireless Adapter', wifi?.adapter],
-    ['MAC Address', wifi?.mac_address],
-    ['Radio Type', wifi?.radio_type],
-    ['Encryption', wifi?.encryption],
-    ['Network Type', wifi?.network_type],
-    ['Connection Mode', wifi?.connection_mode],
-  ]
-
-  // IP configuration
-  const networkDetails = [
-    ['IPv4 Address', config?.ipv4_address],
-    ['Default Gateway', config?.gateway?.join(', ')],
-    ['DNS Server', config?.dns_servers?.join(', ')],
-    ['Subnet Mask', config?.subnet_mask],
-    ['Prefix Length', config?.prefix_length],
-    ['Network Address', config?.network_address],
-    ['Broadcast Address', config?.broadcast_address],
-    ['CIDR', config?.cidr],
-    ['IP Assignment', config?.ip_assignment],
-    ['Total IP Addresses', config?.total_addresses],
-    ['Interface Index', config?.interface_index],
-  ]
+  const quality =
+    validSignal === null
+      ? "Unavailable"
+      : validSignal >= 75
+      ? "Excellent"
+      : validSignal >= 40
+      ? "Moderate"
+      : "Weak";
 
   return (
-    <section className="mt-8 space-y-5">
+    <div className="mx-auto w-full max-w-[280px]">
 
-      {/* ======================================
-          WI-FI CONNECTION HEADER
-      ======================================= */}
+      <svg
+        viewBox="0 0 220 145"
+        className="w-full"
+        role="img"
+        aria-label={
+          validSignal === null
+            ? "Wi-Fi signal unavailable"
+            : `Wi-Fi signal ${validSignal} percent`
+        }
+      >
 
-      <div className="rounded-xl border border-slate-800
-        bg-slate-900 p-6">
+        <path
+          d="M20 115 A90 90 0 0 1 200 115"
+          fill="none"
+          stroke="#263449"
+          strokeWidth="12"
+          strokeLinecap="round"
+        />
 
-        <div className="flex flex-wrap items-center
-          justify-between gap-4">
+        {validSignal !== null &&
+          validSignal > 0 && (
+            <path
+              d="M20 115 A90 90 0 0 1 200 115"
+              fill="none"
+              stroke={color}
+              strokeWidth="12"
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDasharray={`${validSignal} 100`}
+              className="transition-all duration-500"
+            />
+          )}
 
-          <div className="flex items-center gap-4">
+        <text
+          x="110"
+          y="87"
+          textAnchor="middle"
+          fill={color}
+          fontSize="36"
+          fontWeight="700"
+        >
+          {validSignal === null
+            ? "--"
+            : `${validSignal}%`}
+        </text>
 
-            <Wifi className="h-10 w-10 text-cyan-400" />
+        <text
+          x="110"
+          y="108"
+          textAnchor="middle"
+          fill="#94a3b8"
+          fontSize="12"
+        >
+          {quality}
+        </text>
 
-            <div>
+        <text
+          x="20"
+          y="140"
+          textAnchor="middle"
+          fill="#64748b"
+          fontSize="10"
+        >
+          0%
+        </text>
 
-              <h2 className="text-xl font-bold">
+        <text
+          x="200"
+          y="140"
+          textAnchor="middle"
+          fill="#64748b"
+          fontSize="10"
+        >
+          100%
+        </text>
+
+      </svg>
+
+    </div>
+  );
+}
+
+
+// ==========================================
+// MAIN WIFI PANEL
+// ==========================================
+
+function WifiPanel({
+  wifiResult,
+}: WifiPanelProps) {
+
+  // Wi-Fi data berasal dari shared state App.tsx.
+  // Tidak melakukan polling Wi-Fi tambahan.
+
+  const configResult = usePolling(
+    getNetworkConfiguration,
+    20000
+  );
+
+  const wifi = wifiResult.data;
+  const config = configResult.data;
+
+  const connected =
+    !wifiResult.error &&
+    wifi?.status !== "unavailable" &&
+    wifi?.connected === true;
+
+  const configInterface = readField(
+    config,
+    "interface",
+    "interface_alias"
+  );
+
+  const configReady =
+    connected &&
+    !configResult.error &&
+    config?.status === "success" &&
+    (
+      !configInterface ||
+      configInterface === wifi?.interface
+    );
+
+  const currentWifi = connected
+    ? wifi
+    : null;
+
+  const currentConfig = configReady
+    ? config
+    : null;
+
+  const signal =
+    connected &&
+    typeof wifi?.signal_strength === "number"
+      ? wifi.signal_strength
+      : null;
+
+
+  // ==========================================
+  // CONNECTION STATUS
+  // ==========================================
+
+  const status =
+    wifiResult.loading
+      ? "Connecting"
+      : wifiResult.error ||
+        wifi?.status === "unavailable"
+      ? "Unavailable"
+      : connected
+      ? "Connected"
+      : wifi?.connected === false
+      ? "Disconnected"
+      : "Unknown";
+
+  const statusColor =
+    status === "Connected"
+      ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
+      : status === "Connecting"
+      ? "border-amber-500/20 bg-amber-500/10 text-amber-400"
+      : "border-red-500/20 bg-red-500/10 text-red-400";
+
+
+  // ==========================================
+  // WIRELESS CONNECTION DETAILS
+  // ==========================================
+
+  const wirelessDetails = [
+    {
+      label: "Frequency Band",
+      value: currentWifi?.band,
+    },
+    {
+      label: "Channel",
+      value: currentWifi?.channel,
+    },
+    {
+      label: "Radio Type",
+      value: currentWifi?.radio_type,
+    },
+    {
+      label: "Authentication",
+      value: currentWifi?.authentication,
+    },
+    {
+      label: "Encryption",
+      value: currentWifi?.encryption,
+    },
+    {
+      label: "Network Type",
+      value: currentWifi?.network_type,
+    },
+    {
+      label: "Connection Mode",
+      value: currentWifi?.connection_mode,
+    },
+  ];
+
+
+  // ==========================================
+  // ADAPTER INFORMATION
+  // ==========================================
+
+  const adapterDetails = [
+    {
+      label: "SSID",
+      value: currentWifi?.ssid,
+    },
+    {
+      label: "BSSID",
+      value: currentWifi?.bssid,
+    },
+    {
+      label: "Network Interface",
+      value: currentWifi?.interface,
+    },
+    {
+      label: "Wireless Adapter",
+      value: currentWifi?.adapter,
+    },
+    {
+      label: "MAC Address",
+      value: currentWifi?.mac_address,
+    },
+    {
+      label: "Interface Index",
+      value: readField(
+        currentConfig,
+        "interface_index"
+      ),
+    },
+  ];
+
+
+  // ==========================================
+  // NETWORK CONFIGURATION
+  // ==========================================
+
+  const networkDetails = [
+    {
+      label: "IPv4 Address",
+      value: readField(
+        currentConfig,
+        "ipv4_address",
+        "ipv4",
+        "ip_address"
+      ),
+    },
+    {
+      label: "Default Gateway",
+      value: readField(
+        currentConfig,
+        "gateway",
+        "default_gateway"
+      ),
+    },
+    {
+      label: "Subnet Mask",
+      value: readField(
+        currentConfig,
+        "subnet_mask"
+      ),
+    },
+    {
+      label: "Prefix Length",
+      value: readField(
+        currentConfig,
+        "prefix_length"
+      ),
+    },
+    {
+      label: "Network Address",
+      value: readField(
+        currentConfig,
+        "network_address"
+      ),
+    },
+    {
+      label: "Broadcast Address",
+      value: readField(
+        currentConfig,
+        "broadcast_address"
+      ),
+    },
+    {
+      label: "DNS Servers",
+      value: readField(
+        currentConfig,
+        "dns_servers",
+        "dns"
+      ),
+    },
+    {
+      label: "CIDR",
+      value: readField(
+        currentConfig,
+        "cidr"
+      ),
+    },
+    {
+      label: "IP Assignment",
+      value: readField(
+        currentConfig,
+        "ip_assignment",
+        "assignment",
+        "address_assignment",
+        "ip_assignment_type"
+      ),
+    },
+    {
+      label: "Total IP Addresses",
+      value: readField(
+        currentConfig,
+        "total_addresses",
+        "total_ip_addresses"
+      ),
+    },
+  ];
+
+
+  return (
+    <section className="min-w-0 space-y-5">
+
+      {/* WIFI HEADER */}
+
+      <div className="rounded-2xl border border-slate-800 bg-[#101827] p-5">
+
+        <div className="flex flex-wrap items-center justify-between gap-4">
+
+          <div className="flex min-w-0 items-center gap-3">
+
+            <div className="shrink-0 rounded-xl border border-cyan-500/20 bg-cyan-500/10 p-3">
+              <Wifi className="h-6 w-6 text-cyan-400" />
+            </div>
+
+            <div className="min-w-0">
+
+              <h2 className="text-xl font-semibold text-white">
                 Wi-Fi Intelligence
               </h2>
 
-              <p className="mt-1 text-sm text-slate-400">
+              <p className="mt-1 break-words text-sm text-slate-400">
                 {connected
-                  ? wifi?.ssid ?? 'Unknown SSID'
-                  : 'Wireless connection monitoring'}
+                  ? formatValue(wifi?.ssid)
+                  : "Wireless connection monitoring"}
               </p>
 
             </div>
 
           </div>
 
-          <span className={`inline-flex items-center
-            gap-2 rounded-full px-4 py-2
-            text-sm font-medium ${
-              connected
-                ? 'bg-green-500/10 text-green-400'
-                : 'bg-slate-800 text-slate-400'
-            }`}>
-
-            <span className={`h-2 w-2 rounded-full ${
-              connected
-                ? 'animate-pulse bg-green-400'
-                : 'bg-slate-500'
-            }`} />
-
+          <div
+            role="status"
+            className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium ${statusColor}`}
+          >
+            <span className="h-2 w-2 rounded-full bg-current" />
             {status}
-
-          </span>
+          </div>
 
         </div>
 
-        {/* Error notification */}
+      </div>
 
-        {(wifiError || wifi?.error) && (
 
-          <div className="mt-5 rounded-lg
-            border border-yellow-500/20
-            bg-yellow-500/10 p-3
-            text-sm text-yellow-400">
+      {/* CONNECTION WARNING */}
 
-            {wifi?.error ??
-              'Unable to retrieve Wi-Fi data'}
+      {!connected && !wifiResult.loading && (
+        <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-4 text-sm text-amber-400">
+          Wi-Fi information is currently unavailable.
+          NETRADAR will continue checking automatically.
+        </div>
+      )}
 
-          </div>
 
-        )}
+      {/* SIGNAL AND WIRELESS DETAILS */}
 
-        {/* ======================================
-            SIGNAL STRENGTH
-        ======================================= */}
+      <div className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-2">
 
-        <div className="mt-6">
+        {/* SIGNAL QUALITY */}
 
-          <div className="mb-2 flex items-center
-            justify-between">
+        <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#101827] p-5">
 
-            <span className="text-sm text-slate-400">
-              Signal Strength
-            </span>
+          <div className="flex items-center gap-3">
 
-            <span className="text-2xl font-bold">
-              {formatValue(signal, '%')}
-            </span>
+            <div className="rounded-xl bg-emerald-500/10 p-2.5">
+              <Activity className="h-5 w-5 text-emerald-400" />
+            </div>
 
-          </div>
+            <div>
+              <h3 className="font-semibold text-white">
+                Signal Quality
+              </h3>
 
-          <div className="h-3 overflow-hidden
-            rounded-full bg-slate-800">
-
-            <div
-              className={`h-full rounded-full
-                transition-all duration-500 ${signalColor}`}
-              style={{
-                width: `${signal ?? 0}%`,
-              }}
-            />
+              <p className="text-xs text-slate-500">
+                Wireless signal strength
+              </p>
+            </div>
 
           </div>
 
-          <p className="mt-2 text-xs text-slate-500">
+          <div className="my-6">
+            <SignalGauge signal={signal} />
+          </div>
 
-            {signal === null
-              ? 'Signal unavailable'
-              : signal >= 75
-                ? 'Excellent signal quality'
-                : signal >= 40
-                  ? 'Moderate signal quality'
-                  : 'Weak signal quality'}
+          <div className="grid grid-cols-2 gap-3">
 
+            <div className="min-w-0 rounded-xl border border-slate-800 bg-[#080e19] p-4">
+
+              <p className="text-xs text-slate-500">
+                RSSI
+              </p>
+
+              <p className="mt-2 text-xl font-semibold text-cyan-400">
+                {formatNumber(
+                  currentWifi?.rssi_dbm,
+                  "dBm"
+                )}
+              </p>
+
+            </div>
+
+            <div className="min-w-0 rounded-xl border border-slate-800 bg-[#080e19] p-4">
+
+              <p className="text-xs text-slate-500">
+                Frequency Band
+              </p>
+
+              <p className="mt-2 text-xl font-semibold text-white">
+                {formatValue(currentWifi?.band)}
+              </p>
+
+            </div>
+
+          </div>
+
+          <p className="mt-4 text-xs text-slate-500">
+            Signal quality is estimated from the wireless
+            adapter signal percentage.
           </p>
 
         </div>
 
+
+        {/* WIRELESS CONNECTION */}
+
+        <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#101827] p-5">
+
+          <div className="mb-5 flex items-center gap-3">
+
+            <div className="rounded-xl bg-cyan-500/10 p-2.5">
+              <ShieldCheck className="h-5 w-5 text-cyan-400" />
+            </div>
+
+            <div>
+              <h3 className="font-semibold text-white">
+                Wireless Connection
+              </h3>
+
+              <p className="text-xs text-slate-500">
+                Radio and security parameters
+              </p>
+            </div>
+
+          </div>
+
+          <div className="divide-y divide-slate-800">
+
+            {wirelessDetails.map((item) => (
+              <div
+                key={item.label}
+                className="flex items-start justify-between gap-4 py-3"
+              >
+                <span className="text-sm text-slate-400">
+                  {item.label}
+                </span>
+
+                <span className="max-w-[60%] break-words text-right text-sm font-medium text-slate-200">
+                  {formatValue(item.value)}
+                </span>
+              </div>
+            ))}
+
+          </div>
+
+        </div>
+
       </div>
 
-      {/* ======================================
-          WI-FI METRIC CARDS
-      ======================================= */}
 
-      <div className="grid grid-cols-1 gap-4
-        sm:grid-cols-2 lg:grid-cols-3">
+      {/* WIFI LINK RATES */}
 
-        {metrics.map(({ name, value, icon: Icon }) => (
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 
-          <div
-            key={name}
-            className="rounded-xl border border-slate-800
-              bg-slate-900 p-5 transition-colors
-              hover:border-cyan-500/40"
-          >
+        {[
+          {
+            label: "Receive Link Rate",
+            value: currentWifi?.receive_rate_mbps,
+            icon: ArrowDown,
+            color: "text-cyan-400",
+            background: "bg-cyan-500/10",
+          },
+          {
+            label: "Transmit Link Rate",
+            value: currentWifi?.transmit_rate_mbps,
+            icon: ArrowUp,
+            color: "text-violet-400",
+            background: "bg-violet-500/10",
+          },
+        ].map((item) => {
 
-            <Icon className="mb-3 h-6 w-6 text-cyan-400" />
+          const Icon = item.icon;
 
-            <p className="text-sm text-slate-400">
-              {name}
-            </p>
+          return (
+            <div
+              key={item.label}
+              className="min-w-0 rounded-2xl border border-slate-800 bg-[#101827] p-5"
+            >
 
-            <h3 className="mt-2 break-words
-              text-xl font-bold">
+              <div className="flex items-center gap-3">
 
-              {connected ? value : '--'}
+                <div className={`rounded-xl p-3 ${item.background}`}>
+                  <Icon className={`h-5 w-5 ${item.color}`} />
+                </div>
 
+                <p className="text-sm text-slate-400">
+                  {item.label}
+                </p>
+
+              </div>
+
+              <p className={`mt-5 text-3xl font-bold tracking-tight ${item.color}`}>
+                {formatNumber(item.value, "Mbps")}
+              </p>
+
+              <p className="mt-3 text-xs text-slate-500">
+                Negotiated Wi-Fi rate, not actual internet
+                throughput.
+              </p>
+
+            </div>
+          );
+        })}
+
+      </div>
+
+
+      {/* WIRELESS ADAPTER DETAILS */}
+
+      <div className="rounded-2xl border border-slate-800 bg-[#101827] p-5">
+
+        <div className="mb-5 flex items-center gap-3">
+
+          <div className="rounded-xl bg-violet-500/10 p-2.5">
+            <Monitor className="h-5 w-5 text-violet-400" />
+          </div>
+
+          <div>
+            <h3 className="font-semibold text-white">
+              Wireless Adapter Details
             </h3>
 
+            <p className="text-xs text-slate-500">
+              Network identity and hardware information
+            </p>
           </div>
 
-        ))}
+        </div>
+
+        <DetailGrid items={adapterDetails} />
 
       </div>
 
-      {/* ======================================
-          WIRELESS NETWORK DETAILS
-      ======================================= */}
 
-      <div className="rounded-xl border border-slate-800
-        bg-slate-900 p-6">
+      {/* NETWORK CONFIGURATION */}
 
-        <div className="mb-5 flex items-center gap-3">
+      <div className="rounded-2xl border border-slate-800 bg-[#101827] p-5">
 
-          <Wifi className="text-cyan-400" />
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
 
-          <h3 className="text-xl font-semibold">
-            Wireless Network Details
-          </h3>
+          <div className="flex items-center gap-3">
 
-        </div>
-
-        <div className="grid grid-cols-1 gap-5
-          md:grid-cols-2">
-
-          {wirelessDetails.map(([label, value]) => (
-
-            <div key={label}>
-
-              <p className="text-sm text-slate-400">
-                {label}
-              </p>
-
-              <p className="mt-1 break-words
-                font-medium text-slate-200">
-
-                {connected
-                  ? formatValue(value)
-                  : '--'}
-
-              </p>
-
+            <div className="rounded-xl bg-blue-500/10 p-2.5">
+              <Network className="h-5 w-5 text-blue-400" />
             </div>
 
-          ))}
+            <div>
+              <h3 className="font-semibold text-white">
+                Network Configuration
+              </h3>
 
-        </div>
-
-      </div>
-
-      {/* ======================================
-          NETWORK CONFIGURATION
-      ======================================= */}
-
-      <div className="rounded-xl border border-slate-800
-        bg-slate-900 p-6">
-
-        <div className="mb-5 flex items-center gap-3">
-
-          <Network className="text-cyan-400" />
-
-          <h3 className="text-xl font-semibold">
-            Network Configuration
-          </h3>
-
-        </div>
-
-        {(configError || config?.error) && (
-
-          <div className="mb-5 rounded-lg
-            border border-yellow-500/20
-            bg-yellow-500/10 p-3
-            text-sm text-yellow-400">
-
-            {config?.error ??
-              'Unable to retrieve network configuration'}
+              <p className="text-xs text-slate-500">
+                IP addressing and local network parameters
+              </p>
+            </div>
 
           </div>
 
-        )}
-
-        <div className="grid grid-cols-1 gap-5
-          md:grid-cols-2 lg:grid-cols-3">
-
-          {networkDetails.map(([label, value]) => (
-
-            <div key={label}>
-
-              <p className="text-sm text-slate-400">
-                {label}
-              </p>
-
-              <p className="mt-1 break-words
-                font-medium text-slate-200">
-
-                {connected && config?.status === 'success'
-                  ? formatValue(value)
-                  : '--'}
-
-              </p>
-
-            </div>
-
-          ))}
+          <span
+            className={`rounded-full px-3 py-1.5 text-xs ${
+              configReady
+                ? "bg-emerald-500/10 text-emerald-400"
+                : "bg-amber-500/10 text-amber-400"
+            }`}
+          >
+            {configReady
+              ? "Available"
+              : configResult.loading
+              ? "Loading"
+              : "Unavailable"}
+          </span>
 
         </div>
 
-        <p className="mt-5 border-t border-slate-800
-          pt-4 text-xs text-slate-500">
+        <DetailGrid items={networkDetails} />
 
-          Configuration updated: {
-            config?.timestamp
-              ? new Date(
-                  config.timestamp
-                ).toLocaleTimeString()
-              : '--'
-          }
-
-        </p>
+        <div className="mt-4 rounded-xl border border-cyan-500/10 bg-cyan-500/5 p-3 text-xs text-slate-400">
+          Total IP addresses represents the subnet address
+          space, not the number of connected devices.
+        </div>
 
       </div>
 
-      {/* ======================================
-          LAST UPDATE
-      ======================================= */}
 
-      <p className="text-right text-xs text-slate-500">
+      {/* UPDATE INFORMATION */}
 
-        Wi-Fi updated: {
-          wifi?.timestamp
-            ? new Date(
-                wifi.timestamp
-              ).toLocaleTimeString()
-            : '--'
-        }
+      <div className="flex flex-wrap justify-between gap-3 rounded-xl border border-slate-800 bg-[#101827] p-4 text-xs text-slate-500">
 
-      </p>
+        <div className="flex items-center gap-2">
+
+          <Clock className="h-4 w-4 text-cyan-400" />
+
+          Wi-Fi updated:{" "}
+          {formatTime(wifi?.timestamp)}
+
+        </div>
+
+        <div className="flex items-center gap-2">
+
+          <Clock className="h-4 w-4 text-blue-400" />
+
+          Configuration updated:{" "}
+          {formatTime(readField(config, "timestamp"))}
+
+        </div>
+
+        <span>
+          Shared Wi-Fi polling enabled
+        </span>
+
+      </div>
 
     </section>
-  )
+  );
 }
 
-// IMPORTANT: Default component export
-export default WifiPanel
+
+// ==========================================
+// OPTIMIZED EXPORT
+// ==========================================
+
+export default memo(WifiPanel);

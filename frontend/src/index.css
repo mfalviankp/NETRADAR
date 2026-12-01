@@ -1,25 +1,172 @@
 @import "tailwindcss";
 
+/* ==========================================
+   NETRADAR GLOBAL DESIGN SYSTEM
+========================================== */
+
 :root {
-  font-family: Inter, Arial, sans-serif;
-  color: #e2e8f0;
-  background-color: #0b1120;
+  font-family: Inter, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  color-scheme: dark;
+
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
+
+  --app-background: #080e19;
+  --app-surface: #101827;
+  --app-border: #1e293b;
+
+  --app-primary: #22d3ee;
+  --app-secondary: #a78bfa;
+
+  --app-success: #22c55e;
+  --app-warning: #fbbf24;
+  --app-danger: #ef4444;
+}
+
+/* ==========================================
+   BASE LAYOUT
+========================================== */
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--app-background);
 }
 
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+
+  background-color: var(--app-background);
+  color: #e2e8f0;
+
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 #root {
-  width: 100%;
   min-height: 100vh;
+  width: 100%;
 }
 
+button,
+input,
+select {
+  font: inherit;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+/* ==========================================
+   SECTION NAVIGATION
+========================================== */
+
+#overview,
+#wifi,
+#traffic,
+#system {
+  min-width: 0;
+  scroll-margin-top: 144px;
+}
+
+@media (min-width: 1024px) {
+  #overview,
+  #wifi,
+  #traffic,
+  #system {
+    scroll-margin-top: 24px;
+  }
+}
+
+/* ==========================================
+   CUSTOM SCROLLBAR
+========================================== */
+
 * {
-  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 #080e19;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #080e19;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+/* ==========================================
+   ACCESSIBILITY
+========================================== */
+
+:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 3px;
+}
+
+::selection {
+  background: rgba(34, 211, 238, 0.25);
+  color: #f8fafc;
+}
+
+/* ==========================================
+   CHART RESPONSIVENESS
+========================================== */
+
+/* ==========================================
+   MOBILE OPTIMIZATION
+========================================== */
+
+@media (max-width: 639px) {
+  #overview,
+  #wifi,
+  #traffic,
+  #system {
+    overflow-wrap: anywhere;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .recharts-cartesian-axis-tick-value {
+    font-size: 10px;
+  }
+
+  .recharts-legend-item-text {
+    font-size: 11px;
+  }
+}
+
+/* ==========================================
+   REDUCED MOTION
+========================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
