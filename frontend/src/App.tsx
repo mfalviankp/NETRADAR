@@ -18,12 +18,25 @@ import type {
   NetworkInterface,
 } from "./services/api";
 
+// ==========================================
+// DASHBOARD LAYOUT
+// ==========================================
+
 import DashboardLayout from "./layouts/DashboardLayout";
+
+// ==========================================
+// DASHBOARD COMPONENTS
+// ==========================================
 
 import OverviewPanel from "./components/OverviewPanel";
 import WifiPanel from "./components/WifiPanel";
 import TrafficPanel from "./components/TrafficPanel";
+import WifiAnalyzerPanel from "./components/WifiAnalyzerPanel";
 import SystemPanel from "./components/SystemPanel";
+
+// ==========================================
+// CUSTOM HOOKS
+// ==========================================
 
 import { useTelemetry } from "./hooks/useTelemetry";
 import { usePolling } from "./hooks/usePolling";
@@ -48,7 +61,9 @@ function App() {
   );
 
 
+  // ==========================================
   // SYSTEM STATE
+  // ==========================================
 
   const [system, setSystem] =
     useState<SystemInfo | null>(null);
@@ -74,13 +89,16 @@ function App() {
   // ==========================================
 
   useEffect(() => {
+
     let active = true;
 
     let timer:
       ReturnType<typeof setTimeout> | undefined;
 
     async function fetchData() {
+
       try {
+
         const [
           health,
           systemData,
@@ -109,29 +127,40 @@ function App() {
         setError(!healthy);
 
       } catch {
+
         if (!active) return;
 
         setConnected(false);
+
         setError(true);
 
       } finally {
+
         if (active) {
+
           setLoading(false);
 
           timer = setTimeout(
             fetchData,
             3000
           );
+
         }
+
       }
+
     }
 
     fetchData();
 
     return () => {
+
       active = false;
+
       clearTimeout(timer);
+
     };
+
   }, []);
 
 
@@ -140,11 +169,14 @@ function App() {
   // ==========================================
 
   return (
+
     <DashboardLayout>
 
       <main className="min-w-0 w-full space-y-8">
 
-        {/* NETWORK OVERVIEW */}
+        {/* ==================================
+            NETWORK OVERVIEW
+        ================================== */}
 
         <section
           id="overview"
@@ -271,31 +303,55 @@ function App() {
         </section>
 
 
-        {/* WI-FI INTELLIGENCE */}
+        {/* ==================================
+            WI-FI INTELLIGENCE
+        ================================== */}
 
         <section
           id="wifi"
           className="min-w-0 scroll-mt-32"
         >
 
-          <WifiPanel wifiResult={wifiResult} />
+          <WifiPanel
+            wifiResult={wifiResult}
+          />
 
         </section>
 
 
-        {/* REAL-TIME TRAFFIC MONITORING */}
+        {/* ==================================
+            REAL-TIME TRAFFIC MONITORING
+        ================================== */}
 
         <section
           id="traffic"
           className="min-w-0 scroll-mt-32"
         >
 
-          <TrafficPanel stream={stream} />
+          <TrafficPanel
+            stream={stream}
+          />
 
         </section>
 
 
-        {/* SYSTEM AND INTERFACES */}
+        {/* ==================================
+            WI-FI ANALYZER - STAGE 5
+        ================================== */}
+
+        <section
+          id="wifi-analyzer"
+          className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
+        >
+
+          <WifiAnalyzerPanel />
+
+        </section>
+
+
+        {/* ==================================
+            SYSTEM AND INTERFACES
+        ================================== */}
 
         <section
           id="system"
@@ -312,7 +368,9 @@ function App() {
         </section>
 
 
-        {/* FOOTER */}
+        {/* ==================================
+            FOOTER
+        ================================== */}
 
         <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800 py-6">
 
@@ -354,7 +412,9 @@ function App() {
       </main>
 
     </DashboardLayout>
+
   );
+
 }
 
 export default App;

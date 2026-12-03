@@ -6,7 +6,7 @@ import socket
 from datetime import datetime, timezone
 
 from app.routes.network_routes import router as network_router
-
+from app.routes.analyzer_routes import router as analyzer_router
 
 app = FastAPI(
     title="NETRADAR API",
@@ -26,7 +26,7 @@ app.add_middleware(
 )
 
 app.include_router(network_router)
-
+app.include_router(analyzer_router)
 
 @app.get("/")
 def root():

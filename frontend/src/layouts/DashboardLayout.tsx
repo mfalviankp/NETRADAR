@@ -16,10 +16,18 @@ import {
 } from "lucide-react";
 
 
+// ==========================================
+// TYPES
+// ==========================================
+
 interface DashboardLayoutProps {
   children: ReactNode;
 }
 
+
+// ==========================================
+// ACTIVE NAVIGATION
+// ==========================================
 
 const navigation = [
   {
@@ -38,12 +46,21 @@ const navigation = [
     icon: Activity,
   },
   {
+    id: "wifi-analyzer",
+    label: "Wi-Fi Analyzer",
+    icon: Radar,
+  },
+  {
     id: "system",
     label: "System & Interfaces",
     icon: Monitor,
   },
 ];
 
+
+// ==========================================
+// UPCOMING FEATURES
+// ==========================================
 
 const upcoming = [
   {
@@ -69,6 +86,10 @@ const upcoming = [
 ];
 
 
+// ==========================================
+// DASHBOARD LAYOUT
+// ==========================================
+
 function DashboardLayout({
   children,
 }: DashboardLayoutProps) {
@@ -87,11 +108,15 @@ function DashboardLayout({
 
     const updateActiveSection = () => {
 
-      let currentSection = "overview";
+      let currentSection = navigation[0].id;
 
-      const offset = window.innerWidth >= 1024
-  ? 48
-  : 160;
+      const offset =
+        window.innerWidth >= 1024
+          ? 48
+          : 160;
+
+
+      // Detect current visible section.
 
       for (const item of navigation) {
 
@@ -104,9 +129,15 @@ function DashboardLayout({
           element.getBoundingClientRect().top
           <= offset
         ) {
+
           currentSection = item.id;
+
         }
+
       }
+
+
+      // Detect bottom of dashboard.
 
       const documentHeight =
         document.documentElement.scrollHeight;
@@ -116,13 +147,29 @@ function DashboardLayout({
         window.scrollY + window.innerHeight
         >= documentHeight - 20;
 
+
+      // Dynamically select the last section.
+      // No hardcoded section ID.
+
       if (isAtBottom) {
-        currentSection = "system";
+
+        const lastSection =
+          navigation[navigation.length - 1];
+
+        if (lastSection) {
+
+          currentSection = lastSection.id;
+
+        }
+
       }
 
       setActiveSection(currentSection);
+
     };
 
+
+    // Optimize scroll event handling.
 
     const handleScroll = () => {
 
@@ -131,10 +178,16 @@ function DashboardLayout({
       frameId = requestAnimationFrame(
         updateActiveSection
       );
+
     };
 
 
+    // Initial section detection.
+
     updateActiveSection();
+
+
+    // Register event listeners.
 
     window.addEventListener(
       "scroll",
@@ -152,6 +205,8 @@ function DashboardLayout({
       handleScroll
     );
 
+
+    // Cleanup event listeners.
 
     return () => {
 
@@ -171,9 +226,20 @@ function DashboardLayout({
         "hashchange",
         handleScroll
       );
+
     };
 
   }, []);
+
+
+  // ==========================================
+  // ACTIVE SECTION LABEL
+  // ==========================================
+
+  const activeLabel =
+    navigation.find(
+      (item) => item.id === activeSection
+    )?.label ?? "Overview";
 
 
   return (
@@ -219,7 +285,9 @@ function DashboardLayout({
         </div>
 
 
-        {/* MAIN NAVIGATION */}
+        {/* ======================================
+            MAIN NAVIGATION
+        ====================================== */}
 
         <nav
           aria-label="Main navigation"
@@ -262,7 +330,7 @@ function DashboardLayout({
 
                     <Icon className="h-5 w-5 shrink-0" />
 
-                    <span className="flex-1">
+                    <span className="min-w-0 flex-1">
 
                       {item.label}
 
@@ -285,7 +353,9 @@ function DashboardLayout({
           </div>
 
 
-          {/* UPCOMING FEATURES */}
+          {/* ======================================
+              UPCOMING FEATURES
+          ====================================== */}
 
           <div>
 
@@ -312,7 +382,7 @@ function DashboardLayout({
 
                     <Icon className="h-5 w-5 shrink-0" />
 
-                    <span className="flex-1">
+                    <span className="min-w-0 flex-1">
 
                       {item.label}
 
@@ -333,7 +403,9 @@ function DashboardLayout({
         </nav>
 
 
-        {/* SIDEBAR FOOTER */}
+        {/* ======================================
+            SIDEBAR FOOTER
+        ====================================== */}
 
         <div className="border-t border-slate-800 p-4">
 
@@ -388,15 +460,15 @@ function DashboardLayout({
 
         <div className="flex items-center justify-between gap-3 px-4 py-4">
 
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
 
-            <div className="rounded-lg bg-cyan-500/10 p-2">
+            <div className="shrink-0 rounded-lg bg-cyan-500/10 p-2">
 
               <Radar className="h-6 w-6 text-cyan-400" />
 
             </div>
 
-            <div>
+            <div className="min-w-0">
 
               <p className="font-bold tracking-wider text-white">
 
@@ -414,7 +486,7 @@ function DashboardLayout({
 
           </div>
 
-          <span className="rounded-full border border-cyan-500/20 bg-cyan-500/10 px-3 py-1 text-[10px] text-cyan-400">
+          <span className="shrink-0 rounded-full border border-cyan-500/20 bg-cyan-500/10 px-3 py-1 text-[10px] text-cyan-400">
 
             Local
 
@@ -423,7 +495,9 @@ function DashboardLayout({
         </div>
 
 
-        {/* MOBILE NAVIGATION */}
+        {/* ======================================
+            MOBILE NAVIGATION
+        ====================================== */}
 
         <nav
           aria-label="Mobile navigation"
@@ -447,14 +521,14 @@ function DashboardLayout({
                     ? "location"
                     : undefined
                 }
-                className={`flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-cyan-400 ${
+                className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-3 py-2 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-cyan-400 ${
                   isActive
                     ? "border-cyan-500/30 bg-cyan-500/10 text-cyan-400"
                     : "border-slate-800 text-slate-400 hover:text-slate-100"
                 }`}
               >
 
-                <Icon className="h-4 w-4" />
+                <Icon className="h-4 w-4 shrink-0" />
 
                 {item.label}
 
@@ -491,15 +565,14 @@ function DashboardLayout({
 
             <span className="font-medium text-cyan-400">
 
-              {
-                navigation.find(
-                  (item) => item.id === activeSection
-                )?.label
-              }
+              {activeLabel}
 
             </span>
 
           </div>
+
+
+          {/* DASHBOARD CONTENT */}
 
           {children}
 
@@ -510,6 +583,7 @@ function DashboardLayout({
     </div>
 
   );
+
 }
 
 export default DashboardLayout;
