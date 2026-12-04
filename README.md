@@ -2,51 +2,43 @@
 
 ### Real-Time Network Intelligence & Observability Dashboard
 
-![Version](https://img.shields.io/badge/version-0.4.0-blue)
-![Status](https://img.shields.io/badge/status-in%20development-yellow)
+![Version](https://img.shields.io/badge/version-0.5.0-cyan)
+![Status](https://img.shields.io/badge/status-under%20development-orange)
 ![Platform](https://img.shields.io/badge/platform-Windows-blue)
-![Python](https://img.shields.io/badge/Python-3.13-3776AB)
-![FastAPI](https://img.shields.io/badge/FastAPI-009688)
-![React](https://img.shields.io/badge/React-61DAFB)
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6)
-![Build](https://img.shields.io/badge/build-passing-brightgreen)
+![Python](https://img.shields.io/badge/Python-FastAPI-green)
+![React](https://img.shields.io/badge/Frontend-React%20%2B%20TypeScript-blue)
 
-> Know Your Network. Detect Anomalies. Stay Connected.
+NETRADAR adalah aplikasi network monitoring berbasis web
+untuk memantau kondisi jaringan lokal, trafik, konektivitas,
+lingkungan wireless, dan inventaris perangkat secara real-time.
 
-## 📖 About
+Project ini dikembangkan sebagai implementasi konsep
+Network Engineering, Network Observability, dan
+Network Automation.
 
-NETRADAR adalah aplikasi Network Intelligence & Observability berbasis web untuk memantau kondisi jaringan, koneksi Wi-Fi, trafik bandwidth, kualitas koneksi, dan sumber daya perangkat secara real-time.
+## Features
 
-Aplikasi ini menggunakan data aktual dari sistem operasi Windows yang dikumpulkan melalui network collectors, diproses menggunakan FastAPI, dan divisualisasikan melalui dashboard React dengan integrasi REST API dan WebSocket.
-
-Proyek ini dikembangkan sebagai personal project dalam bidang Network Engineering, Network Monitoring, dan Network Observability.
-
-## ✨ Features
-
-| Module | Features |
+| Feature | Description |
 |---|---|
-| Network Overview | Ringkasan kondisi jaringan dan sistem secara real-time |
-| Wi-Fi Intelligence | SSID, BSSID, RSSI, signal strength, channel, frequency, security, dan link rate |
-| Network Configuration | IP address, gateway, DNS, subnet mask, dan CIDR |
-| Traffic Analytics | Download, upload, peak, average, minimum throughput, dan grafik real-time |
-| Network Quality | Latency, jitter, packet loss, dan ICMP reachability |
-| Data Consumption | Total received, sent, packet counters, errors, dan dropped packets |
-| System Monitoring | CPU, RAM, dan informasi sistem operasi |
-| Network Interfaces | Informasi adapter, pencarian, dan filter status |
-| Real-Time Telemetry | WebSocket streaming dan automatic reconnection |
-| Dashboard UI/UX | Interactive sidebar, responsive layout, dan dynamic gauges |
+| Network Overview | Ringkasan kondisi jaringan dan sistem |
+| Wi-Fi Intelligence | SSID, BSSID, RSSI, channel, dan konfigurasi jaringan |
+| Traffic Monitor | Monitoring download, upload, latency, jitter, dan packet loss |
+| Wi-Fi Analyzer | Observasi access point dan distribusi frequency band |
+| Channel Intelligence | Analisis channel occupancy dan potensi interference |
+| Device Discovery | Inventaris perangkat melalui passive neighbor cache |
+| Network Topology | Visualisasi topologi logis jaringan secara interaktif |
+| System Monitoring | Monitoring CPU, RAM, dan network interfaces |
 
-## 🛠️ Technology Stack
+## Technology Stack
 
 **Backend**
 
 - Python
 - FastAPI
 - Uvicorn
-- psutil
-- Asyncio
-- PowerShell & Windows Netsh
+- Psutil
 - WebSocket
+- Windows Netsh & PowerShell
 
 **Frontend**
 
@@ -58,170 +50,120 @@ Proyek ini dikembangkan sebagai personal project dalam bidang Network Engineerin
 - Axios
 - Lucide React
 
-**Planned**
-
-- SQLite
-- Anomaly Detection Engine
-- Alerting System
-
-## 🏗️ System Architecture
+## Architecture
 
 ```mermaid
 flowchart TD
-    A[Windows Operating System]
-    A --> B[Network Collectors]
-    B --> C[Telemetry Service]
-    B --> D[FastAPI Backend]
-    C --> D
-    D --> E[REST API]
-    D --> F[WebSocket]
-    E --> G[React Dashboard]
-    F --> G
-    G --> H[Network Overview]
-    G --> I[Wi-Fi Intelligence]
-    G --> J[Traffic Analytics]
-    G --> K[System and Interfaces]
+    A[Windows Host] --> B[Network Collectors]
+    B --> C[FastAPI Backend]
+    C --> D[REST API]
+    C --> E[WebSocket]
+    D --> F[React Dashboard]
+    E --> F
+    F --> G[Network Intelligence]
+    F --> H[Traffic Monitoring]
+    F --> I[Device Discovery]
+    F --> J[Network Topology]
 ```
 
-## 📁 Project Structure
+## Getting Started
 
-```text
-NETRADAR/
-├── backend/
-│   ├── app/
-│   │   ├── collectors/
-│   │   ├── routes/
-│   │   └── main.py
-│   └── requirements.txt
-│
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── hooks/
-│   │   ├── layouts/
-│   │   ├── services/
-│   │   ├── App.tsx
-│   │   └── index.css
-│   └── package.json
-│
-├── .gitignore
-└── README.md
-```
-
-## ⚡ Performance Optimization
-
-- Shared Wi-Fi polling.
-- Single WebSocket connection per dashboard tab.
-- Reusable polling hook.
-- Component memoization using React.memo.
-- Viewport-based chart rendering using IntersectionObserver.
-- Shared telemetry history buffer.
-- Automatic connection recovery.
-- Modular frontend architecture.
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- Windows
-- Python 3.13
-- Node.js dan npm
-- Git
-
-### Clone Repository
-
-```bash
-git clone https://github.com/mfalviankp/NETRADAR.git
-cd NETRADAR
-```
-
-### Backend Setup
+### Backend
 
 ```powershell
 cd backend
+
 python -m venv .venv
+
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-### Frontend Setup
+### Frontend
 
-Buka terminal baru dari root repository.
+Buka terminal baru dari root project.
 
 ```powershell
 cd frontend
+
 npm.cmd install
+
 npm.cmd run dev
 ```
 
-### Access Application
+Dashboard: http://127.0.0.1:5173
 
-| Service | URL |
+API Documentation: http://127.0.0.1:8000/docs
+
+## API Endpoints
+
+| Endpoint | Description |
 |---|---|
-| Dashboard | http://127.0.0.1:5173 |
-| Backend | http://127.0.0.1:8000 |
-| Swagger API | http://127.0.0.1:8000/docs |
+| `/api/health` | Backend health |
+| `/api/system` | System information |
+| `/api/network/interfaces` | Network interfaces |
+| `/api/network/wifi` | Wi-Fi information |
+| `/api/network/configuration` | Network configuration |
+| `/api/network/traffic` | Network traffic |
+| `/api/network/latency` | Latency measurements |
+| `/api/network/telemetry` | Combined telemetry |
+| `/api/network/ws` | Real-time WebSocket |
+| `/api/analyzer/wifi` | Wi-Fi analyzer |
+| `/api/analyzer/devices` | Local device inventory |
 
-## 🔌 API Endpoints
+Device inventory requests require a matching
+`X-Network-Identity` header.
 
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | /api/health | Backend status |
-| GET | /api/system | System information |
-| GET | /api/network/interfaces | Network interfaces |
-| GET | /api/network/wifi | Wi-Fi information |
-| GET | /api/network/configuration | Network configuration |
-| GET | /api/network/traffic | Traffic statistics |
-| GET | /api/network/latency | Connection quality |
-| GET | /api/network/telemetry | Combined telemetry |
-| WS | /api/network/ws | Real-time telemetry streaming |
+## Performance & Reliability
 
-## 🗺️ Development Roadmap
+- Network-aware API caching
+- Automatic network change detection
+- Shared real-time telemetry
+- Visibility-aware polling
+- Request cancellation
+- Discovery lifecycle management
+- Automatic retry and error handling
 
-- [x] Stage 1 — Project Planning & Environment Setup
-- [x] Stage 2 — Wi-Fi Intelligence Collector
+## Roadmap
+
+- [x] Stage 1 — Project Initialization
+- [x] Stage 2 — Wi-Fi Intelligence
 - [x] Stage 3 — Real-Time Traffic Monitoring
-- [x] Stage 4 — Professional Dashboard UI/UX
-- [ ] Stage 5 — Wi-Fi Analyzer & Device Discovery
+- [x] Stage 4 — Dashboard UI/UX
+- [x] Stage 5 — Wi-Fi Analyzer & Device Discovery
 - [ ] Stage 6 — Network Diagnostics
 - [ ] Stage 7 — Anomaly Detection & Alerting
-- [ ] Stage 8 — History & Reporting
-- [ ] Stage 9 — Testing & Final Release
+- [ ] Stage 8 — Historical Data & Reporting
+- [ ] Stage 9 — Final Testing & Release
 
-## 📊 Project Status
+## Limitations
 
-| Parameter | Status |
-|---|---|
-| Version | v0.4.0 |
-| Development Stage | 4 of 9 |
-| Backend | Operational |
-| Frontend | Operational |
-| Production Build | Passed |
-| Platform | Windows |
+- Saat ini mendukung Windows dengan interface Wi-Fi.
+- Device discovery menggunakan passive IPv4 neighbor
+  cache, bukan active network scanning.
+- Inventaris tidak menjamin seluruh perangkat terdeteksi.
+- Topologi merupakan representasi logis jaringan.
+- Channel analysis menunjukkan potensi interference,
+  bukan pengukuran interference secara langsung.
+- Network identity validation bukan autentikasi pengguna.
+- Gunakan hanya pada jaringan yang diizinkan.
 
-## 🔒 Security & Limitations
+## Current Version
 
-NETRADAR dirancang untuk monitoring jaringan lokal yang dimiliki atau telah memperoleh izin.
+**v0.5.0 — Wi-Fi Analyzer & Device Discovery**
 
-- Backend berjalan pada localhost.
-- Tidak mengumpulkan password Wi-Fi atau packet payload.
-- Histori telemetri masih terbatas pada 60 sampel.
-- Persistent storage dan anomaly detection masih dalam pengembangan.
-- Final runtime validation dan performance profiling masih diperlukan.
-
-## 👨‍💻 Developer
+## Author
 
 **Muhammad Falvian Kemal Pasha**
 
-Informatics Engineering Student — Universitas Brawijaya
+Informatics Engineering — Universitas Brawijaya
 
-Interests: Network Engineering, Network Security, Infrastructure, and Network Observability.
-
-- GitHub: [mfalviankp](https://github.com/mfalviankp)
-- LinkedIn: [Falvian Pasha](https://www.linkedin.com/in/falvian-pasha-729633322)
+- GitHub: https://github.com/mfalviankp
+- LinkedIn: https://www.linkedin.com/in/falvian-pasha-729633322
 
 ---
 
-**NETRADAR © 2026**
+**NETRADAR**
 
 Know Your Network. Detect Anomalies. Stay Connected.

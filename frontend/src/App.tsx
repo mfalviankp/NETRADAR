@@ -33,6 +33,7 @@ import WifiPanel from "./components/WifiPanel";
 import TrafficPanel from "./components/TrafficPanel";
 import WifiAnalyzerPanel from "./components/WifiAnalyzerPanel";
 import SystemPanel from "./components/SystemPanel";
+import NetworkDiscoveryGuard from "./components/NetworkDiscoveryGuard";
 
 // ==========================================
 // CUSTOM HOOKS
@@ -348,6 +349,20 @@ function App() {
 
         </section>
 
+{/* ==================================
+    NETWORK DEVICES - STAGE 5
+================================== */}
+
+<section
+  id="devices"
+  className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
+>
+
+  <NetworkDiscoveryGuard
+    wifiResult={wifiResult}
+  />
+
+</section>
 
         {/* ==================================
             SYSTEM AND INTERFACES
@@ -401,7 +416,7 @@ function App() {
 
             <p className="mt-2 text-slate-600">
 
-              Version 0.4.0 — Under Development
+              Version 0.5.0 — Under Development
 
             </p>
 

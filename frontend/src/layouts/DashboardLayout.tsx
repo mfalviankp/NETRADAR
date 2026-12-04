@@ -51,6 +51,11 @@ const navigation = [
     icon: Radar,
   },
   {
+    id: "devices",
+    label: "Network Devices",
+    icon: Network,
+  },
+  {
     id: "system",
     label: "System & Interfaces",
     icon: Monitor,
@@ -63,10 +68,6 @@ const navigation = [
 // ==========================================
 
 const upcoming = [
-  {
-    label: "Network Devices",
-    icon: Network,
-  },
   {
     label: "Diagnostics",
     icon: Activity,
@@ -433,7 +434,7 @@ function DashboardLayout({
 
               <p className="text-[10px] text-slate-500">
 
-                NETRADAR v0.4.0
+                NETRADAR v0.5.0
 
               </p>
 
@@ -587,3 +588,4 @@ function DashboardLayout({
 }
 
 export default DashboardLayout;
+  
