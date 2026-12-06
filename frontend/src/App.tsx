@@ -34,6 +34,7 @@ import TrafficPanel from "./components/TrafficPanel";
 import WifiAnalyzerPanel from "./components/WifiAnalyzerPanel";
 import SystemPanel from "./components/SystemPanel";
 import NetworkDiscoveryGuard from "./components/NetworkDiscoveryGuard";
+import DiagnosticsPanel from "./components/diagnostics/DiagnosticsPanel";
 
 // ==========================================
 // CUSTOM HOOKS
@@ -367,7 +368,19 @@ function App() {
         {/* ==================================
             SYSTEM AND INTERFACES
         ================================== */}
-
+<section
+    id="diagnostics"
+    className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
+>
+    <DiagnosticsPanel
+        backendOnline={connected}
+        wifi={
+            wifiResult.error
+                ? null
+                : wifiResult.data
+        }
+    />
+</section>
         <section
           id="system"
           className="min-w-0 scroll-mt-32"
@@ -416,7 +429,7 @@ function App() {
 
             <p className="mt-2 text-slate-600">
 
-              Version 0.5.0 — Under Development
+              Version 0.6.0 — Under Development
 
             </p>
 
