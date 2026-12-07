@@ -2,15 +2,15 @@
 
 ### Real-Time Network Intelligence & Observability Dashboard
 
-![Version](https://img.shields.io/badge/version-0.6.0-cyan)
+![Version](https://img.shields.io/badge/version-0.7.0-cyan)
 ![Status](https://img.shields.io/badge/status-under%20development-orange)
 ![Platform](https://img.shields.io/badge/platform-Windows-blue)
 ![Python](https://img.shields.io/badge/Python-FastAPI-green)
 ![React](https://img.shields.io/badge/Frontend-React%20%2B%20TypeScript-blue)
 
-NETRADAR adalah aplikasi network monitoring dan diagnostics berbasis web
-untuk memantau kondisi jaringan lokal, trafik, konektivitas,
-lingkungan wireless, serta melakukan troubleshooting jaringan secara interaktif.
+NETRADAR adalah aplikasi network monitoring, diagnostics, dan anomaly
+detection berbasis web untuk memantau kondisi jaringan secara real-time,
+menganalisis konektivitas, serta mendeteksi kondisi jaringan yang abnormal.
 
 Project ini dikembangkan sebagai implementasi konsep Network Engineering,
 Network Observability, Network Diagnostics, dan Network Automation.
@@ -22,15 +22,18 @@ Network Observability, Network Diagnostics, dan Network Automation.
 | Network Overview | Ringkasan kondisi jaringan dan sistem |
 | Wi-Fi Intelligence | SSID, BSSID, RSSI, channel, dan konfigurasi jaringan |
 | Traffic Monitor | Monitoring download, upload, latency, jitter, dan packet loss |
-| Wi-Fi Analyzer | Observasi access point dan distribusi frequency band |
+| Wi-Fi Analyzer | Observasi access point dan frequency band |
 | Channel Intelligence | Analisis channel occupancy dan potensi interference |
 | Device Discovery | Inventaris perangkat melalui passive neighbor cache |
-| Network Topology | Visualisasi topologi logis jaringan secara interaktif |
+| Network Topology | Visualisasi topologi logis jaringan |
 | Ping Diagnostics | Pengukuran RTT, jitter, packet loss, dan ICMP probe |
-| Traceroute Analyzer | Visualisasi jalur jaringan, hop, dan RTT |
-| DNS Diagnostics | DNS lookup, record inspection, TTL, dan query duration |
-| TCP Connectivity | Pengujian konektivitas TCP terhadap endpoint yang diizinkan |
-| Network Health Assessment | Analisis kesehatan jaringan berbasis aturan dan rekomendasi troubleshooting |
+| Traceroute Analyzer | Visualisasi network hop dan RTT |
+| DNS Diagnostics | DNS lookup, TTL, dan record inspection |
+| TCP Connectivity | Pengujian konektivitas TCP |
+| Network Health Assessment | Analisis kesehatan jaringan berbasis aturan |
+| Anomaly Detection | Static threshold dan adaptive Z-score detection |
+| Alert Management | Severity, acknowledgment, cooldown, dan recovery |
+| Browser Notifications | Notifikasi alert baru dan eskalasi severity |
 | System Monitoring | Monitoring CPU, RAM, dan network interfaces |
 
 ## Technology Stack
@@ -44,7 +47,7 @@ Network Observability, Network Diagnostics, dan Network Automation.
 - Pydantic
 - WebSocket
 - Windows Netsh & PowerShell
-- Python Socket
+- Python Statistics & Socket
 
 **Frontend**
 
@@ -55,35 +58,30 @@ Network Observability, Network Diagnostics, dan Network Automation.
 - Recharts
 - Axios
 - Lucide React
+- Browser Notification API
 
 ## Architecture
 
 ```mermaid
 flowchart TD
     A[Windows Host] --> B[Network Collectors]
-    A --> C[Diagnostics Collectors]
-
-    B --> D[FastAPI Backend]
-    C --> E[Diagnostics Service]
-    E --> D
-
-    D --> F[REST API]
-    D --> G[WebSocket]
-
-    F <--> H[React Dashboard]
+    B --> C[Telemetry Service]
+    C --> D[FastAPI Backend]
+    C --> E[Anomaly Detection Engine]
+    E --> F[Static Threshold]
+    E --> G[Adaptive Z-score]
+    F --> H[Alert Manager]
     G --> H
-
-    H --> I[Network Intelligence]
-    H --> J[Traffic Monitoring]
-    H --> K[Device Discovery]
-    H --> L[Network Topology]
-    H --> M[Network Diagnostics]
-
-    M --> N[Ping]
-    M --> O[Traceroute]
-    M --> P[DNS]
-    M --> Q[TCP Connectivity]
-    M --> R[Health Assessment]
+    H --> D
+    I[Diagnostics Collectors] --> D
+    D --> J[REST API]
+    D --> K[WebSocket]
+    J <--> L[React Dashboard]
+    K --> L
+    L --> M[Network Monitoring]
+    L --> N[Network Diagnostics]
+    L --> O[Anomaly Alerts]
+    O --> P[Browser Notifications]
 ```
 
 ## Getting Started
@@ -109,7 +107,7 @@ cd frontend
 
 npm.cmd install
 
-npm.cmd run dev
+npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
 Dashboard: http://127.0.0.1:5173
@@ -118,76 +116,81 @@ API Documentation: http://127.0.0.1:8000/docs
 
 ## API Endpoints
 
-### Monitoring & Network Intelligence
+### Network Monitoring
 
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/api/health` | Backend health |
-| GET | `/api/system` | System information |
-| GET | `/api/network/interfaces` | Network interfaces |
-| GET | `/api/network/wifi` | Wi-Fi information |
-| GET | `/api/network/configuration` | Network configuration |
-| GET | `/api/network/traffic` | Network traffic |
-| GET | `/api/network/latency` | Latency measurements |
-| GET | `/api/network/telemetry` | Combined telemetry |
-| WS | `/api/network/ws` | Real-time WebSocket |
-| GET | `/api/analyzer/wifi` | Wi-Fi analyzer |
-| GET | `/api/analyzer/devices` | Local device inventory |
+| Method | Endpoint |
+|---|---|
+| GET | `/api/health` |
+| GET | `/api/system` |
+| GET | `/api/network/interfaces` |
+| GET | `/api/network/wifi` |
+| GET | `/api/network/configuration` |
+| GET | `/api/network/traffic` |
+| GET | `/api/network/latency` |
+| GET | `/api/network/telemetry` |
+| WS | `/api/network/ws` |
+| GET | `/api/analyzer/wifi` |
+| GET | `/api/analyzer/devices` |
 
 ### Network Diagnostics
 
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/api/diagnostics/ping` | ICMP ping diagnostics |
-| POST | `/api/diagnostics/traceroute` | Network path analysis |
-| POST | `/api/diagnostics/dns` | DNS resolution diagnostics |
-| POST | `/api/diagnostics/tcp` | TCP connectivity testing |
-| POST | `/api/diagnostics/health-assessment` | Network health assessment |
-
-Device inventory requests memerlukan header `X-Network-Identity`
-yang sesuai dengan jaringan aktif.
-
-Diagnostics requests memerlukan header `X-NETRADAR-Diagnostics: 1`,
-konfirmasi izin, dan target yang sesuai dengan kebijakan backend.
-
-## Network Health Assessment
-
-NETRADAR menggunakan rule-based assessment untuk menggabungkan
-hasil beberapa pengujian konektivitas:
-
-- Local Loopback
-- Default Gateway
-- Internet ICMP
-- DNS Resolution
-- TCP Connectivity
-
-Hasil assessment diklasifikasikan menjadi:
-
-| Status | Description |
+| Method | Endpoint |
 |---|---|
-| Healthy | Seluruh pemeriksaan yang dikonfigurasi berhasil |
-| Warning | Terdapat indikasi gangguan atau penurunan kualitas |
-| Critical | Pengujian DNS dan TCP eksternal sama-sama gagal |
-| Unknown | Bukti diagnostik belum mencukupi |
+| POST | `/api/diagnostics/ping` |
+| POST | `/api/diagnostics/traceroute` |
+| POST | `/api/diagnostics/dns` |
+| POST | `/api/diagnostics/tcp` |
+| POST | `/api/diagnostics/health-assessment` |
 
-Assessment dilengkapi diagnostic evidence, findings,
-dan rekomendasi troubleshooting.
+### Anomaly Detection
+
+| Method | Endpoint |
+|---|---|
+| GET | `/api/anomalies` |
+| POST | `/api/anomalies/{alert_id}/acknowledge` |
+| WS | `/api/anomalies/ws` |
+
+## Anomaly Detection Engine
+
+NETRADAR menggunakan pendekatan hybrid berbasis statistik dan aturan.
+
+- Static threshold detection untuk latency, jitter,
+  packet loss, dan Wi-Fi RSSI.
+- Adaptive Z-score untuk download dan upload traffic spike.
+- Rolling baseline dengan minimum 30 sampel.
+- Consecutive violation detection.
+- Warning dan critical severity classification.
+- Alert deduplication, acknowledgment, dan cooldown.
+- Automatic recovery detection.
+- Network session-aware baseline reset.
+- Real-time alert visualization dan browser notifications.
 
 ## Security, Performance & Reliability
 
-- Local-only diagnostic access
-- Diagnostic target allowlist
-- User authorization confirmation
-- Request and parameter validation
-- Single active diagnostic operation per backend process
-- Network-aware API caching
-- Automatic network change detection
-- Shared real-time telemetry
-- Visibility-aware polling
-- Request cancellation
-- Discovery lifecycle management
-- Configurable diagnostic timeout
-- Centralized error handling
+- Local-only diagnostic and anomaly access.
+- Diagnostic target allowlist.
+- Request validation dan concurrency control.
+- Network-aware API caching.
+- Shared real-time telemetry.
+- Visibility-aware polling.
+- WebSocket reconnection dan REST fallback.
+- Request cancellation dan error handling.
+- Bounded in-memory alert history.
+
+Device discovery memerlukan header `X-Network-Identity`.
+
+Diagnostics memerlukan header `X-NETRADAR-Diagnostics: 1`
+dan konfirmasi izin.
+
+Alert acknowledgment memerlukan header `X-NETRADAR-Anomaly: 1`.
+
+## Testing
+
+```powershell
+cd backend
+
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_anomaly.py" -v
+```
 
 ## Roadmap
 
@@ -197,32 +200,27 @@ dan rekomendasi troubleshooting.
 - [x] Stage 4 — Dashboard UI/UX
 - [x] Stage 5 — Wi-Fi Analyzer & Device Discovery
 - [x] Stage 6 — Network Diagnostics
-- [ ] Stage 7 — Anomaly Detection & Alerting
+- [x] Stage 7 — Anomaly Detection & Alerting
 - [ ] Stage 8 — Historical Data & Reporting
 - [ ] Stage 9 — Final Testing & Release
 
 ## Limitations
 
 - Saat ini mendukung Windows dengan interface Wi-Fi.
-- Device discovery menggunakan passive IPv4 neighbor cache,
-  bukan active network scanning.
-- Inventaris tidak menjamin seluruh perangkat terdeteksi.
-- Topologi merupakan representasi logis jaringan.
-- Channel analysis menunjukkan potensi interference,
-  bukan pengukuran interference secara langsung.
-- Traceroute tidak merepresentasikan topologi fisik secara pasti.
-- TCP diagnostics tidak melakukan application-level testing.
-- Network Health Assessment merupakan analisis berbasis aturan,
-  bukan kepastian akar penyebab gangguan.
-- Pembatalan request frontend tidak otomatis menghentikan
-  operasi diagnostics di backend.
-- Network identity dan authorization confirmation
-  bukan autentikasi pengguna.
+- Device discovery menggunakan passive IPv4 neighbor cache.
+- Network topology merupakan representasi logis jaringan.
+- Channel analysis menunjukkan potensi interference.
+- Network Health Assessment menggunakan rule-based analysis.
+- Anomaly detection tidak membuktikan terjadinya cyberattack.
+- Adaptive threshold membutuhkan penyesuaian terhadap pola trafik.
+- Alert history dan baseline disimpan sementara dalam memori backend.
+- Browser notifications membutuhkan izin dan dukungan browser.
+- Local access policy bukan autentikasi pengguna.
 - Gunakan hanya pada jaringan dan destination yang diizinkan.
 
 ## Current Version
 
-**v0.6.0 — Network Diagnostics & Health Assessment**
+**v0.7.0 — Anomaly Detection & Alerting**
 
 ## Author
 

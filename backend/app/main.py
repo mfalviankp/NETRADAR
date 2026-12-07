@@ -10,6 +10,9 @@ from app.routes.analyzer_routes import router as analyzer_router
 from app.routes.diagnostics_routes import (
     router as diagnostics_router
 )
+from app.routes.anomaly_routes import (
+    router as anomaly_router
+)
 app = FastAPI(
     title="NETRADAR API",
     description="Real-Time Wi-Fi Intelligence & Network Monitoring",
@@ -30,6 +33,7 @@ app.add_middleware(
 app.include_router(network_router)
 app.include_router(analyzer_router)
 app.include_router(diagnostics_router)
+app.include_router(anomaly_router)
 
 @app.get("/")
 def root():

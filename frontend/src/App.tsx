@@ -35,6 +35,8 @@ import WifiAnalyzerPanel from "./components/WifiAnalyzerPanel";
 import SystemPanel from "./components/SystemPanel";
 import NetworkDiscoveryGuard from "./components/NetworkDiscoveryGuard";
 import DiagnosticsPanel from "./components/diagnostics/DiagnosticsPanel";
+import AnomalyPanel from "./components/AnomalyPanel";
+
 
 // ==========================================
 // CUSTOM HOOKS
@@ -380,6 +382,12 @@ function App() {
                 : wifiResult.data
         }
     />
+    <section
+    id="anomalies"
+    className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
+>
+    <AnomalyPanel />
+</section>
 </section>
         <section
           id="system"
