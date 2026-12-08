@@ -1,8 +1,8 @@
 import time
 import uuid
+import logging
 
 from collections import deque
-
 from dataclasses import dataclass
 
 from app.anomaly.config import (
@@ -19,6 +19,13 @@ from app.anomaly.models import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
+# ==========================================
+# RULE STATE
+# ==========================================
+
 @dataclass
 class RuleState:
 
@@ -31,9 +38,13 @@ class RuleState:
     cooldown_until: float = 0.0
 
 
+# ==========================================
+# ALERT MANAGER
+# ==========================================
+
 class AlertManager:
 
-    def __init__(self):
+    def __init__(self, event_sink=None):
 
         self.active: dict[str, Alert] = {}
 
@@ -42,6 +53,17 @@ class AlertManager:
         self.events = deque(
             maxlen=MAX_ALERT_EVENTS
         )
+
+        # ==================================
+        # HISTORICAL STORAGE INTEGRATION
+        # ==================================
+
+        self.event_sink = event_sink
+
+        self.session_id = "unassigned"
+
+        self.alert_sessions: dict[str, str] = {}
+
 
     # ======================================
     # EVENT CREATION
@@ -55,7 +77,7 @@ class AlertManager:
         message: str,
     ):
 
-        self.events.appendleft({
+        event = {
 
             "id": str(uuid.uuid4()),
 
@@ -76,7 +98,47 @@ class AlertManager:
             "unit": alert.unit,
 
             "timestamp": utc_now(),
-        })
+        }
+
+        # Preserve existing real-time history.
+
+        self.events.appendleft(event)
+
+        # Keep all events from the same alert
+        # associated with its original session.
+
+        session_id = self.alert_sessions.setdefault(
+            alert.id,
+            self.session_id,
+        )
+
+        # Forward the event to history storage.
+
+        if self.event_sink is not None:
+
+            try:
+
+                self.event_sink(
+                    event,
+                    session_id,
+                )
+
+            except Exception:
+
+                logger.exception(
+                    "Unable to queue historical alert event."
+                )
+
+        # Remove completed alert session mappings
+        # to prevent unnecessary memory growth.
+
+        if kind in ("recovered", "closed"):
+
+            self.alert_sessions.pop(
+                alert.id,
+                None,
+            )
+
 
     # ======================================
     # INVALIDATE CONSECUTIVE COUNTERS
@@ -97,6 +159,7 @@ class AlertManager:
             state.critical_samples = 0
 
             state.normal_samples = 0
+
 
     # ======================================
     # CLOSE ALERT
@@ -153,6 +216,7 @@ class AlertManager:
             + ALERT_COOLDOWN_SECONDS
         )
 
+
     # ======================================
     # NETWORK SESSION CHANGE
     # ======================================
@@ -178,7 +242,11 @@ class AlertManager:
 
             if key not in excluded_keys:
 
-                self.states.pop(key, None)
+                self.states.pop(
+                    key,
+                    None,
+                )
+
 
     # ======================================
     # PROCESS DETECTOR RESULT
@@ -203,7 +271,9 @@ class AlertManager:
 
             return
 
-        # Recovery detection.
+        # ==================================
+        # RECOVERY DETECTION
+        # ==================================
 
         if signal.level == "normal":
 
@@ -235,7 +305,9 @@ class AlertManager:
 
             return
 
-        # Warning / critical observations.
+        # ==================================
+        # WARNING / CRITICAL OBSERVATIONS
+        # ==================================
 
         state.normal_samples = 0
 
@@ -254,8 +326,9 @@ class AlertManager:
             >= CONSECUTIVE_VIOLATIONS
         )
 
-        # Existing active alert:
-        # update rather than create a duplicate.
+        # ==================================
+        # UPDATE EXISTING ACTIVE ALERT
+        # ==================================
 
         if alert is not None:
 
@@ -268,6 +341,9 @@ class AlertManager:
             alert.threshold = signal.threshold
 
             alert.updated_at = utc_now()
+
+            # Escalate only after repeated
+            # critical observations.
 
             if (
                 critical_confirmed
@@ -289,7 +365,9 @@ class AlertManager:
 
             return
 
-        # Require repeated abnormal samples.
+        # ==================================
+        # CONSECUTIVE VIOLATION VALIDATION
+        # ==================================
 
         if (
             state.violations
@@ -304,6 +382,10 @@ class AlertManager:
             else "warning"
         )
 
+        # ==================================
+        # ALERT COOLDOWN
+        # ==================================
+
         # Suppress warning flapping.
         # Confirmed critical alerts bypass cooldown.
 
@@ -314,6 +396,10 @@ class AlertManager:
         ):
 
             return
+
+        # ==================================
+        # CREATE NEW ALERT
+        # ==================================
 
         timestamp = utc_now()
 
@@ -349,6 +435,7 @@ class AlertManager:
             message=signal.message,
         )
 
+
     # ======================================
     # USER ACKNOWLEDGMENT
     # ======================================
@@ -380,6 +467,7 @@ class AlertManager:
             return alert.to_dict()
 
         return None
+
 
     # ======================================
     # SNAPSHOT

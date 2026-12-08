@@ -43,3 +43,15 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.bak
+# ==========================================
+# NETRADAR LOCAL HISTORY DATABASE
+# ==========================================
+
+/database/*.sqlite3
+/database/*.sqlite3-wal
+/database/*.sqlite3-shm
+/database/*.sqlite3-journal
+
+# Generated reports
+/reports/*.csv
+/reports/*.pdf

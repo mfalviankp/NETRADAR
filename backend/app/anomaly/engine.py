@@ -3,7 +3,6 @@ import time
 import uuid
 
 from collections import deque
-
 from threading import RLock
 
 from app.anomaly.config import (
@@ -26,9 +25,15 @@ from app.anomaly.detectors import (
 
 from app.anomaly.alert_manager import AlertManager
 
+from app.history.storage_service import history_storage
+
 
 logger = logging.getLogger(__name__)
 
+
+# ==========================================
+# ANOMALY RULE KEYS
+# ==========================================
 
 TRAFFIC_KEYS = (
     "download_spike",
@@ -44,39 +49,57 @@ LATENCY_KEYS = (
 )
 
 
+# ==========================================
+# ANOMALY ENGINE
+# ==========================================
+
 class AnomalyEngine:
 
-    def __init__(self):
+    def __init__(self, history=None):
 
         self.lock = RLock()
 
         self.engine_id = str(uuid.uuid4())
 
-        self.manager = AlertManager()
+        self.history = history
+
+        # Historical alert event integration.
+
+        self.manager = AlertManager(
+            event_sink=(
+                history.record_event
+                if history is not None
+                else None
+            )
+        )
+
+        # Network session initialization.
 
         self.epoch = 0
+
+        self.manager.session_id = (
+            f"{self.engine_id}:{self.epoch}"
+        )
 
         self.scope = None
 
         self.wifi_connected = None
 
+        # Telemetry source tracking.
+
         self.last_seen = {
-
             "wifi": None,
-
             "traffic": None,
-
             "latency": None,
         }
 
         self.source_valid = {
-
             "wifi": False,
-
             "traffic": False,
-
             "latency": False,
         }
+
+        # Adaptive traffic detectors.
 
         self.detectors = {
 
@@ -112,6 +135,7 @@ class AnomalyEngine:
             ),
         }
 
+
     # ======================================
     # NETWORK SESSION GENERATION
     # ======================================
@@ -122,20 +146,29 @@ class AnomalyEngine:
 
             return self.epoch
 
+
     def reset_scope(self, scope):
 
         self.epoch += 1
 
         self.scope = scope
 
-        # Closing old alerts does not mean
-        # that the previous network recovered.
+        # Close previous network alerts before
+        # assigning a new session ID.
 
         self.manager.close_scope(
             excluded_keys=(
                 "network_disconnected",
             ),
         )
+
+        # Assign the new historical session.
+
+        self.manager.session_id = (
+            f"{self.engine_id}:{self.epoch}"
+        )
+
+        # Reset adaptive traffic baselines.
 
         for name, detector in self.detectors.items():
 
@@ -147,11 +180,14 @@ class AnomalyEngine:
 
             self.traffic_history[name].clear()
 
+        # Invalidate previous measurements.
+
         for source in ("traffic", "latency"):
 
             self.last_seen[source] = None
 
             self.source_valid[source] = False
+
 
     # ======================================
     # SOURCE FRESHNESS
@@ -167,6 +203,7 @@ class AnomalyEngine:
 
         return max(0.0, now - seen)
 
+
     def is_fresh(self, source, now):
 
         age = self.source_age(source, now)
@@ -179,6 +216,7 @@ class AnomalyEngine:
 
             and self.source_valid[source]
         )
+
 
     # ======================================
     # WIFI DETECTION
@@ -214,6 +252,8 @@ class AnomalyEngine:
 
         scope = None
 
+        # Identify the current Wi-Fi session.
+
         if connected is True:
 
             interface = data.get("interface")
@@ -223,6 +263,7 @@ class AnomalyEngine:
             bssid = data.get("bssid")
 
             if all(
+
                 isinstance(value, str)
                 and value.strip()
 
@@ -241,6 +282,9 @@ class AnomalyEngine:
 
                     bssid.strip().lower(),
                 )
+
+        # Reset network-specific detectors
+        # when the network session changes.
 
         if (
 
@@ -261,7 +305,9 @@ class AnomalyEngine:
                 "wifi_signal",
             ])
 
-        # Wi-Fi connectivity rule.
+        # ==================================
+        # WIFI CONNECTIVITY RULE
+        # ==================================
 
         level = (
 
@@ -288,18 +334,16 @@ class AnomalyEngine:
         self.manager.process(
 
             Signal(
-
                 key="network_disconnected",
-
                 title="Wi-Fi Disconnected",
-
                 level=level,
-
                 message=message,
             )
         )
 
-        # Wi-Fi RSSI rule.
+        # ==================================
+        # WIFI RSSI RULE
+        # ==================================
 
         rssi = (
 
@@ -323,6 +367,7 @@ class AnomalyEngine:
                 unit="dBm",
             )
         )
+
 
     # ======================================
     # TRAFFIC ANOMALY DETECTION
@@ -381,6 +426,7 @@ class AnomalyEngine:
             source_valid
         )
 
+
     # ======================================
     # LATENCY & PACKET LOSS DETECTION
     # ======================================
@@ -415,7 +461,9 @@ class AnomalyEngine:
             or internet_status in valid_statuses
         )
 
-        # RTT is only available when a reply exists.
+        # ==================================
+        # GATEWAY RTT
+        # ==================================
 
         gateway_rtt = (
 
@@ -429,6 +477,10 @@ class AnomalyEngine:
             else None
         )
 
+        # ==================================
+        # INTERNET RTT
+        # ==================================
+
         internet_rtt = (
 
             valid_number(
@@ -441,6 +493,10 @@ class AnomalyEngine:
             else None
         )
 
+        # ==================================
+        # INTERNET JITTER
+        # ==================================
+
         jitter = (
 
             valid_number(
@@ -452,6 +508,10 @@ class AnomalyEngine:
 
             else None
         )
+
+        # ==================================
+        # INTERNET PACKET LOSS
+        # ==================================
 
         packet_loss = (
 
@@ -467,6 +527,10 @@ class AnomalyEngine:
 
             else None
         )
+
+        # ==================================
+        # STATIC THRESHOLD DETECTION
+        # ==================================
 
         metrics = (
 
@@ -511,32 +575,39 @@ class AnomalyEngine:
                 )
             )
 
-        # Gateway ICMP no-response detection.
+        # ==================================
+        # GATEWAY ICMP NO RESPONSE
+        # ==================================
 
         if gateway_status == "no_reply":
 
             gateway_level = "warning"
 
             message = (
-
                 "Gateway did not reply to ICMP. "
                 "Filtering may affect this result."
             )
 
         elif (
+
             gateway_status == "success"
+
             and gateway.get("reachable") is not False
         ):
 
             gateway_level = "normal"
 
-            message = "Gateway ICMP reply observed."
+            message = (
+                "Gateway ICMP reply observed."
+            )
 
         else:
 
             gateway_level = "unknown"
 
-            message = "Gateway measurement unavailable."
+            message = (
+                "Gateway measurement unavailable."
+            )
 
         self.manager.process(
 
@@ -547,6 +618,7 @@ class AnomalyEngine:
                 message=message,
             )
         )
+
 
     # ======================================
     # INGEST ONE NEW COLLECTOR RESULT
@@ -571,6 +643,10 @@ class AnomalyEngine:
 
             now = time.monotonic()
 
+            # ==================================
+            # NETWORK SESSION VALIDATION
+            # ==================================
+
             if source != "wifi":
 
                 # Discard results from a previous
@@ -591,6 +667,10 @@ class AnomalyEngine:
                 ):
 
                     return
+
+            # ==================================
+            # SOURCE FRESHNESS VALIDATION
+            # ==================================
 
             age = self.source_age(
                 source,
@@ -620,6 +700,10 @@ class AnomalyEngine:
 
             self.last_seen[source] = now
 
+            # ==================================
+            # EXISTING ANOMALY DETECTION
+            # ==================================
+
             if source == "wifi":
 
                 self.observe_wifi(
@@ -635,6 +719,33 @@ class AnomalyEngine:
 
                 self.observe_latency(data)
 
+            # ==================================
+            # STAGE 8: HISTORICAL PERSISTENCE
+            # ==================================
+
+            if self.history is not None:
+
+                try:
+
+                    self.history.record_sample(
+
+                        source=source,
+
+                        session_id=(
+                            f"{self.engine_id}:{self.epoch}"
+                        ),
+
+                        data=data,
+                    )
+
+                except Exception:
+
+                    logger.exception(
+                        "Unable to queue historical sample: %s",
+                        source,
+                    )
+
+
     # ======================================
     # ACKNOWLEDGMENT
     # ======================================
@@ -646,6 +757,7 @@ class AnomalyEngine:
             return self.manager.acknowledge(
                 alert_id
             )
+
 
     # ======================================
     # PUBLIC ENGINE SNAPSHOT
@@ -669,8 +781,11 @@ class AnomalyEngine:
                 freshness[source] = {
 
                     "age_seconds": (
+
                         round(age, 1)
+
                         if age is not None
+
                         else None
                     ),
 
@@ -679,6 +794,10 @@ class AnomalyEngine:
                         now,
                     ),
                 }
+
+            # ==================================
+            # ENGINE STATUS
+            # ==================================
 
             if not freshness["wifi"]["fresh"]:
 
@@ -693,14 +812,18 @@ class AnomalyEngine:
                 status = "degraded"
 
             elif not all(
+
                 item["fresh"]
+
                 for item in freshness.values()
             ):
 
                 status = "degraded"
 
             elif not all(
+
                 item["ready"]
+
                 for item in self.baseline.values()
             ):
 
@@ -709,6 +832,10 @@ class AnomalyEngine:
             else:
 
                 status = "monitoring"
+
+            # ==================================
+            # BUILD ENGINE RESPONSE
+            # ==================================
 
             result = {
 
@@ -742,7 +869,9 @@ class AnomalyEngine:
                 "traffic_history": {
 
                     name: [
+
                         dict(point)
+
                         for point in history
                     ]
 
@@ -762,7 +891,9 @@ class AnomalyEngine:
 # SHARED ENGINE INSTANCE
 # ==========================================
 
-anomaly_engine = AnomalyEngine()
+anomaly_engine = AnomalyEngine(
+    history=history_storage
+)
 
 
 # ==========================================

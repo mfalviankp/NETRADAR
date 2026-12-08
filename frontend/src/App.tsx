@@ -18,11 +18,13 @@ import type {
   NetworkInterface,
 } from "./services/api";
 
+
 // ==========================================
 // DASHBOARD LAYOUT
 // ==========================================
 
 import DashboardLayout from "./layouts/DashboardLayout";
+
 
 // ==========================================
 // DASHBOARD COMPONENTS
@@ -36,6 +38,7 @@ import SystemPanel from "./components/SystemPanel";
 import NetworkDiscoveryGuard from "./components/NetworkDiscoveryGuard";
 import DiagnosticsPanel from "./components/diagnostics/DiagnosticsPanel";
 import AnomalyPanel from "./components/AnomalyPanel";
+import HistoryPanel from "./components/HistoryPanel";
 
 
 // ==========================================
@@ -47,27 +50,38 @@ import { usePolling } from "./hooks/usePolling";
 
 
 // ==========================================
+// APPLICATION CONFIGURATION
+// ==========================================
+
+const APP_VERSION = "0.8.0-dev";
+
+
+// ==========================================
 // MAIN APPLICATION
 // ==========================================
 
 function App() {
 
+  // ========================================
   // SHARED WEBSOCKET CONNECTION
+  // ========================================
 
   const stream = useTelemetry();
 
 
+  // ========================================
   // SHARED WIFI POLLING
+  // ========================================
 
   const wifiResult = usePolling(
     getWifiInfo,
-    5000
+    5000,
   );
 
 
-  // ==========================================
+  // ========================================
   // SYSTEM STATE
-  // ==========================================
+  // ========================================
 
   const [system, setSystem] =
     useState<SystemInfo | null>(null);
@@ -88,9 +102,9 @@ function App() {
     useState("--");
 
 
-  // ==========================================
+  // ========================================
   // SYSTEM MONITORING
-  // ==========================================
+  // ========================================
 
   useEffect(() => {
 
@@ -108,8 +122,11 @@ function App() {
           systemData,
           networkData,
         ] = await Promise.all([
+
           getHealth(),
+
           getSystemInfo(),
+
           getNetworkInterfaces(),
         ]);
 
@@ -125,7 +142,7 @@ function App() {
         setInterfaces(networkData);
 
         setLastUpdate(
-          new Date().toLocaleTimeString("id-ID")
+          new Date().toLocaleTimeString("id-ID"),
         );
 
         setError(!healthy);
@@ -146,7 +163,7 @@ function App() {
 
           timer = setTimeout(
             fetchData,
-            3000
+            3000,
           );
 
         }
@@ -155,7 +172,7 @@ function App() {
 
     }
 
-    fetchData();
+    void fetchData();
 
     return () => {
 
@@ -168,9 +185,18 @@ function App() {
   }, []);
 
 
-  // ==========================================
+  // ========================================
+  // VALID WIFI INFORMATION
+  // ========================================
+
+  const wifi = wifiResult.error
+    ? null
+    : wifiResult.data;
+
+
+  // ========================================
   // DASHBOARD
-  // ==========================================
+  // ========================================
 
   return (
 
@@ -219,33 +245,41 @@ function App() {
               </div>
 
 
-              {/* BACKEND STATUS */}
+              {/* BACKEND CONNECTION STATUS */}
 
               <div
                 role="status"
                 className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium ${
                   loading
+
                     ? "border-amber-500/20 bg-amber-500/10 text-amber-400"
+
                     : connected
-                    ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
-                    : "border-red-500/20 bg-red-500/10 text-red-400"
+
+                      ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
+
+                      : "border-red-500/20 bg-red-500/10 text-red-400"
                 }`}
               >
 
                 <span className="h-2 w-2 rounded-full bg-current" />
 
                 {loading
+
                   ? "Connecting..."
+
                   : connected
-                  ? "Backend Online"
-                  : "Backend Offline"}
+
+                    ? "Backend Online"
+
+                    : "Backend Offline"}
 
               </div>
 
             </div>
 
 
-            {/* LAST UPDATE */}
+            {/* LAST SYSTEM UPDATE */}
 
             <div className="mt-5 flex items-center gap-2 border-t border-slate-800 pt-4 text-xs text-slate-500">
 
@@ -258,7 +292,7 @@ function App() {
           </header>
 
 
-          {/* ERROR NOTIFICATION */}
+          {/* BACKEND ERROR NOTIFICATION */}
 
           {error && (
 
@@ -297,11 +331,7 @@ function App() {
             stream={stream}
             system={system}
             backendOnline={connected}
-            wifi={
-              wifiResult.error
-                ? null
-                : wifiResult.data
-            }
+            wifi={wifi}
           />
 
         </section>
@@ -352,43 +382,74 @@ function App() {
 
         </section>
 
-{/* ==================================
-    NETWORK DEVICES - STAGE 5
-================================== */}
 
-<section
-  id="devices"
-  className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
->
+        {/* ==================================
+            NETWORK DEVICES - STAGE 5
+        ================================== */}
 
-  <NetworkDiscoveryGuard
-    wifiResult={wifiResult}
-  />
+        <section
+          id="devices"
+          className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
+        >
 
-</section>
+          <NetworkDiscoveryGuard
+            wifiResult={wifiResult}
+          />
+
+        </section>
+
+
+        {/* ==================================
+            NETWORK DIAGNOSTICS - STAGE 6
+        ================================== */}
+
+        <section
+          id="diagnostics"
+          className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
+        >
+
+          <DiagnosticsPanel
+            backendOnline={connected}
+            wifi={wifi}
+          />
+
+        </section>
+
+
+        {/* ==================================
+            ANOMALY DETECTION & ALERTS
+            STAGE 7
+        ================================== */}
+
+        <section
+          id="anomalies"
+          className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
+        >
+
+          <AnomalyPanel />
+
+        </section>
+
+
+        {/* ==================================
+            HISTORY & REPORTS
+            STAGE 8
+        ================================== */}
+
+        <section
+          id="history"
+          className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
+        >
+
+          <HistoryPanel />
+
+        </section>
+
 
         {/* ==================================
             SYSTEM AND INTERFACES
         ================================== */}
-<section
-    id="diagnostics"
-    className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
->
-    <DiagnosticsPanel
-        backendOnline={connected}
-        wifi={
-            wifiResult.error
-                ? null
-                : wifiResult.data
-        }
-    />
-    <section
-    id="anomalies"
-    className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
->
-    <AnomalyPanel />
-</section>
-</section>
+
         <section
           id="system"
           className="min-w-0 scroll-mt-32"
@@ -431,13 +492,13 @@ function App() {
 
             <p>
 
-              Real-Time Network Intelligence & Observability
+              Real-Time Network Intelligence &amp; Observability
 
             </p>
 
             <p className="mt-2 text-slate-600">
 
-              Version 0.6.0 — Under Development
+              Version {APP_VERSION} — Under Development
 
             </p>
 
