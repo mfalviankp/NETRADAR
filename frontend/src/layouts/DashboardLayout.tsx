@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import {
@@ -11,7 +11,6 @@ import {
     ShieldAlert,
     History,
     Settings,
-    Lock,
     ChevronRight,
     Wrench,
 } from "lucide-react";
@@ -25,14 +24,14 @@ interface DashboardLayoutProps {
     children: ReactNode;
 }
 
-const APP_VERSION = "0.8.0-dev";
+const APP_VERSION = "1.0.0";
 
 
 // ==========================================
-// ACTIVE NAVIGATION
+// WORKSPACE NAVIGATION
 // ==========================================
 
-const navigation = [
+const workspaceNavigation = [
     {
         id: "overview",
         label: "Overview",
@@ -82,13 +81,35 @@ const navigation = [
 
 
 // ==========================================
-// UPCOMING FEATURES
+// APPLICATION NAVIGATION
 // ==========================================
 
-const upcoming = [
+const applicationNavigation = [
     {
+        id: "settings",
         label: "Settings",
         icon: Settings,
+    },
+];
+
+
+// ==========================================
+// COMBINED NAVIGATION
+// ==========================================
+
+const navigation = [
+    ...workspaceNavigation,
+    ...applicationNavigation,
+];
+
+const navigationGroups = [
+    {
+        label: "WORKSPACE",
+        items: workspaceNavigation,
+    },
+    {
+        label: "APPLICATION",
+        items: applicationNavigation,
     },
 ];
 
@@ -104,6 +125,8 @@ function DashboardLayout({
     const [activeSection, setActiveSection] =
         useState("overview");
 
+    const contentRef = useRef<HTMLDivElement>(null);
+
 
     // ======================================
     // SCROLL SPY
@@ -115,9 +138,9 @@ function DashboardLayout({
 
         const updateActiveSection = () => {
 
-            let currentSection = navigation[0].id;
+            let currentSection = "overview";
 
-            const offset =
+            const defaultOffset =
                 window.innerWidth >= 1024
                     ? 48
                     : 160;
@@ -130,15 +153,26 @@ function DashboardLayout({
 
                 if (!element) continue;
 
+                const scrollMargin = parseFloat(
+                    window.getComputedStyle(element)
+                        .scrollMarginTop,
+                ) || 0;
+
+                const offset = Math.max(
+                    defaultOffset,
+                    scrollMargin + 2,
+                );
+
                 if (
                     element.getBoundingClientRect().top
                     <= offset
                 ) {
+
                     currentSection = item.id;
                 }
             }
 
-            // Ensure the last section remains active
+            // Keep the last available section active
             // when reaching the bottom of the page.
 
             const documentHeight =
@@ -151,13 +185,15 @@ function DashboardLayout({
 
             if (isAtBottom) {
 
-                const lastSection =
-                    navigation[navigation.length - 1];
+                const lastSection = [...navigation]
+                    .reverse()
+                    .find((item) =>
+                        document.getElementById(item.id),
+                    );
 
                 if (lastSection) {
 
                     currentSection = lastSection.id;
-
                 }
             }
 
@@ -179,7 +215,7 @@ function DashboardLayout({
 
         // Initial section detection.
 
-        updateActiveSection();
+        handleScroll();
 
 
         // Register scroll and navigation listeners.
@@ -201,9 +237,25 @@ function DashboardLayout({
         );
 
 
+        // Recalculate the active section when lazy
+        // panels change the dashboard content size.
+
+        const observer =
+            typeof ResizeObserver !== "undefined"
+                ? new ResizeObserver(handleScroll)
+                : null;
+
+        if (observer && contentRef.current) {
+
+            observer.observe(contentRef.current);
+        }
+
+
         // Cleanup event listeners.
 
         return () => {
+
+            observer?.disconnect();
 
             cancelAnimationFrame(frameId);
 
@@ -235,6 +287,13 @@ function DashboardLayout({
             (item) => item.id === activeSection,
         )?.label ?? "Overview";
 
+    const activeGroup =
+        applicationNavigation.some(
+            (item) => item.id === activeSection,
+        )
+            ? "Application"
+            : "Workspace";
+
 
     // ======================================
     // MAIN LAYOUT
@@ -242,13 +301,13 @@ function DashboardLayout({
 
     return (
 
-        <div className="min-h-screen bg-[#080e19] text-slate-200">
+        <div className="min-h-screen bg-[var(--app-background)] text-slate-200">
 
             {/* ==================================
                 DESKTOP SIDEBAR
             ================================== */}
 
-            <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col overflow-y-auto border-r border-slate-800 bg-[#101827] lg:flex">
+            <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col overflow-y-auto border-r border-slate-800 bg-[var(--app-surface)] lg:flex">
 
                 {/* BRAND */}
 
@@ -288,107 +347,66 @@ function DashboardLayout({
                     className="flex-1 space-y-7 px-4 py-6"
                 >
 
-                    {/* WORKSPACE */}
+                    {navigationGroups.map((group) => (
 
-                    <div>
+                        <div key={group.label}>
 
-                        <p className="mb-3 px-3 text-[10px] font-semibold tracking-widest text-slate-500">
-                            WORKSPACE
-                        </p>
+                            <p className="mb-3 px-3 text-[10px] font-semibold tracking-widest text-slate-500">
 
-                        <div className="space-y-1.5">
+                                {group.label}
 
-                            {navigation.map((item) => {
+                            </p>
 
-                                const Icon = item.icon;
+                            <div className="space-y-1.5">
 
-                                const isActive =
-                                    activeSection === item.id;
+                                {group.items.map((item) => {
 
-                                return (
+                                    const Icon = item.icon;
 
-                                    <a
-                                        key={item.id}
-                                        href={`#${item.id}`}
-                                        aria-current={
-                                            isActive
-                                                ? "location"
-                                                : undefined
-                                        }
-                                        className={`relative flex items-center gap-3 rounded-xl border px-3 py-3 text-sm transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-cyan-400 ${
-                                            isActive
+                                    const isActive =
+                                        activeSection === item.id;
 
-                                                ? "border-cyan-500/20 bg-cyan-500/10 font-medium text-cyan-400"
+                                    return (
 
-                                                : "border-transparent text-slate-400 hover:bg-slate-800/60 hover:text-slate-100"
-                                        }`}
-                                    >
+                                        <a
+                                            key={item.id}
+                                            href={`#${item.id}`}
+                                            aria-current={
+                                                isActive
+                                                    ? "location"
+                                                    : undefined
+                                            }
+                                            className={`relative flex items-center gap-3 rounded-xl border px-3 py-3 text-sm transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-cyan-400 ${
+                                                isActive
 
-                                        <Icon className="h-5 w-5 shrink-0" />
+                                                    ? "border-cyan-500/20 bg-cyan-500/10 font-medium text-cyan-400"
 
-                                        <span className="min-w-0 flex-1">
+                                                    : "border-transparent text-slate-400 hover:bg-slate-800/60 hover:text-slate-100"
+                                            }`}
+                                        >
 
-                                            {item.label}
+                                            <Icon className="h-5 w-5 shrink-0" />
 
-                                        </span>
+                                            <span className="min-w-0 flex-1">
 
-                                        {isActive && (
+                                                {item.label}
 
-                                            <ChevronRight className="h-4 w-4 shrink-0 text-cyan-400" />
+                                            </span>
 
-                                        )}
+                                            {isActive && (
 
-                                    </a>
-                                );
-                            })}
+                                                <ChevronRight className="h-4 w-4 shrink-0 text-cyan-400" />
 
-                        </div>
+                                            )}
 
-                    </div>
+                                        </a>
+                                    );
+                                })}
 
-
-                    {/* ==================================
-                        UPCOMING FEATURES
-                    ================================== */}
-
-                    <div>
-
-                        <p className="mb-3 px-3 text-[10px] font-semibold tracking-widest text-slate-500">
-                            UPCOMING FEATURES
-                        </p>
-
-                        <div className="space-y-1">
-
-                            {upcoming.map((item) => {
-
-                                const Icon = item.icon;
-
-                                return (
-
-                                    <div
-                                        key={item.label}
-                                        aria-disabled="true"
-                                        title="Coming in a future development stage"
-                                        className="flex cursor-not-allowed items-center gap-3 rounded-xl px-3 py-3 text-sm text-slate-600"
-                                    >
-
-                                        <Icon className="h-5 w-5 shrink-0" />
-
-                                        <span className="min-w-0 flex-1">
-
-                                            {item.label}
-
-                                        </span>
-
-                                        <Lock className="h-3 w-3 shrink-0" />
-
-                                    </div>
-                                );
-                            })}
+                            </div>
 
                         </div>
-
-                    </div>
+                    ))}
 
                 </nav>
 
@@ -399,7 +417,7 @@ function DashboardLayout({
 
                 <div className="border-t border-slate-800 p-4">
 
-                    <div className="rounded-xl border border-slate-800 bg-[#080e19] p-4">
+                    <div className="rounded-xl border border-slate-800 bg-[var(--app-background)] p-4">
 
                         <div className="flex items-center gap-2">
 
@@ -446,7 +464,7 @@ function DashboardLayout({
                 MOBILE HEADER
             ================================== */}
 
-            <header className="sticky top-0 z-40 border-b border-slate-800 bg-[#101827] lg:hidden">
+            <header className="sticky top-0 z-40 border-b border-slate-800 bg-[var(--app-surface)] lg:hidden">
 
                 <div className="flex items-center justify-between gap-3 px-4 py-4">
 
@@ -539,7 +557,10 @@ function DashboardLayout({
 
             <div className="min-w-0 lg:ml-64">
 
-                <div className="mx-auto w-full max-w-[1920px] px-4 py-5 sm:px-6 lg:px-8">
+                <div
+                    ref={contentRef}
+                    className="mx-auto w-full max-w-[1920px] px-4 py-5 sm:px-6 lg:px-8"
+                >
 
                     {/* BREADCRUMB */}
 
@@ -547,7 +568,7 @@ function DashboardLayout({
 
                         <span>
 
-                            Workspace
+                            {activeGroup}
 
                         </span>
 

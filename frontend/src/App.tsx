@@ -1,4 +1,9 @@
-import { useEffect, useState } from "react";
+import {
+  lazy,
+  memo,
+  useEffect,
+  useState,
+} from "react";
 
 import {
   Activity,
@@ -18,43 +23,74 @@ import type {
   NetworkInterface,
 } from "./services/api";
 
-
 // ==========================================
 // DASHBOARD LAYOUT
 // ==========================================
 
 import DashboardLayout from "./layouts/DashboardLayout";
 
+import DeferredSection from "./components/DeferredSection";
 
 // ==========================================
-// DASHBOARD COMPONENTS
+// EAGER COMPONENTS
 // ==========================================
 
 import OverviewPanel from "./components/OverviewPanel";
-import WifiPanel from "./components/WifiPanel";
-import TrafficPanel from "./components/TrafficPanel";
-import WifiAnalyzerPanel from "./components/WifiAnalyzerPanel";
-import SystemPanel from "./components/SystemPanel";
-import NetworkDiscoveryGuard from "./components/NetworkDiscoveryGuard";
-import DiagnosticsPanel from "./components/diagnostics/DiagnosticsPanel";
-import AnomalyPanel from "./components/AnomalyPanel";
-import HistoryPanel from "./components/HistoryPanel";
 
+import WifiPanel from "./components/WifiPanel";
+
+import TrafficPanel from "./components/TrafficPanel";
+
+import AnomalyPanel from "./components/AnomalyPanel";
+import SettingsProvider from "./context/SettingsProvider";
 
 // ==========================================
 // CUSTOM HOOKS
 // ==========================================
 
 import { useTelemetry } from "./hooks/useTelemetry";
+
 import { usePolling } from "./hooks/usePolling";
 
+// ==========================================
+// LAZY COMPONENTS
+// ==========================================
+
+const WifiAnalyzerPanel = memo(
+  lazy(() =>
+    import("./components/WifiAnalyzerPanel")
+  ),
+);
+
+const NetworkDiscoveryGuard = lazy(() =>
+  import("./components/NetworkDiscoveryGuard")
+);
+
+const DiagnosticsPanel = lazy(() =>
+  import("./components/diagnostics/DiagnosticsPanel")
+);
+
+const HistoryPanel = memo(
+  lazy(() =>
+    import("./components/HistoryPanel")
+  ),
+);
+
+const SystemPanel = lazy(() =>
+  import("./components/SystemPanel")
+);
+
+const SettingsPanel = memo(
+  lazy(() =>
+    import("./components/SettingsPanel")
+  ),
+);
 
 // ==========================================
 // APPLICATION CONFIGURATION
 // ==========================================
 
-const APP_VERSION = "0.8.0-dev";
-
+const APP_VERSION = "1.0.0";
 
 // ==========================================
 // MAIN APPLICATION
@@ -68,7 +104,6 @@ function App() {
 
   const stream = useTelemetry();
 
-
   // ========================================
   // SHARED WIFI POLLING
   // ========================================
@@ -77,7 +112,6 @@ function App() {
     getWifiInfo,
     5000,
   );
-
 
   // ========================================
   // SYSTEM STATE
@@ -100,7 +134,6 @@ function App() {
 
   const [lastUpdate, setLastUpdate] =
     useState("--");
-
 
   // ========================================
   // SYSTEM MONITORING
@@ -128,6 +161,7 @@ function App() {
           getSystemInfo(),
 
           getNetworkInterfaces(),
+
         ]);
 
         if (!active) return;
@@ -167,9 +201,7 @@ function App() {
           );
 
         }
-
       }
-
     }
 
     void fetchData();
@@ -184,7 +216,6 @@ function App() {
 
   }, []);
 
-
   // ========================================
   // VALID WIFI INFORMATION
   // ========================================
@@ -193,13 +224,12 @@ function App() {
     ? null
     : wifiResult.data;
 
-
   // ========================================
   // DASHBOARD
   // ========================================
 
   return (
-
+    <SettingsProvider>
     <DashboardLayout>
 
       <main className="min-w-0 w-full space-y-8">
@@ -215,7 +245,7 @@ function App() {
 
           {/* DASHBOARD HEADER */}
 
-          <header className="rounded-2xl border border-slate-800 bg-[#101827] p-5 sm:p-6">
+          <header className="rounded-2xl border border-slate-800 bg-[var(--app-surface)] p-5 sm:p-6">
 
             <div className="flex flex-wrap items-center justify-between gap-5">
 
@@ -243,7 +273,6 @@ function App() {
                 </p>
 
               </div>
-
 
               {/* BACKEND CONNECTION STATUS */}
 
@@ -278,7 +307,6 @@ function App() {
 
             </div>
 
-
             {/* LAST SYSTEM UPDATE */}
 
             <div className="mt-5 flex items-center gap-2 border-t border-slate-800 pt-4 text-xs text-slate-500">
@@ -290,7 +318,6 @@ function App() {
             </div>
 
           </header>
-
 
           {/* BACKEND ERROR NOTIFICATION */}
 
@@ -324,7 +351,6 @@ function App() {
 
           )}
 
-
           {/* OVERVIEW PANEL */}
 
           <OverviewPanel
@@ -335,7 +361,6 @@ function App() {
           />
 
         </section>
-
 
         {/* ==================================
             WI-FI INTELLIGENCE
@@ -352,7 +377,6 @@ function App() {
 
         </section>
 
-
         {/* ==================================
             REAL-TIME TRAFFIC MONITORING
         ================================== */}
@@ -368,44 +392,44 @@ function App() {
 
         </section>
 
-
         {/* ==================================
-            WI-FI ANALYZER - STAGE 5
+            WI-FI ANALYZER
+            DEFERRED LOADING
         ================================== */}
 
-        <section
+        <DeferredSection
           id="wifi-analyzer"
-          className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
+          title="Wi-Fi Analyzer"
         >
 
           <WifiAnalyzerPanel />
 
-        </section>
-
+        </DeferredSection>
 
         {/* ==================================
-            NETWORK DEVICES - STAGE 5
+            NETWORK DEVICES
+            DEFERRED LOADING
         ================================== */}
 
-        <section
+        <DeferredSection
           id="devices"
-          className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
+          title="Network Devices"
         >
 
           <NetworkDiscoveryGuard
             wifiResult={wifiResult}
           />
 
-        </section>
-
+        </DeferredSection>
 
         {/* ==================================
-            NETWORK DIAGNOSTICS - STAGE 6
+            NETWORK DIAGNOSTICS
+            DEFERRED LOADING
         ================================== */}
 
-        <section
+        <DeferredSection
           id="diagnostics"
-          className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
+          title="Network Diagnostics"
         >
 
           <DiagnosticsPanel
@@ -413,12 +437,13 @@ function App() {
             wifi={wifi}
           />
 
-        </section>
-
+        </DeferredSection>
 
         {/* ==================================
             ANOMALY DETECTION & ALERTS
-            STAGE 7
+
+            Remains mounted to preserve
+            real-time alert notifications.
         ================================== */}
 
         <section
@@ -430,29 +455,29 @@ function App() {
 
         </section>
 
-
         {/* ==================================
             HISTORY & REPORTS
-            STAGE 8
+            DEFERRED LOADING
         ================================== */}
 
-        <section
+        <DeferredSection
           id="history"
-          className="min-w-0 scroll-mt-36 lg:scroll-mt-6"
+          title="History & Reports"
         >
 
           <HistoryPanel />
 
-        </section>
-
+        </DeferredSection>
 
         {/* ==================================
             SYSTEM AND INTERFACES
+            DEFERRED LOADING
         ================================== */}
 
-        <section
+        <DeferredSection
           id="system"
-          className="min-w-0 scroll-mt-32"
+          title="System & Interfaces"
+          className="lg:scroll-mt-32"
         >
 
           <SystemPanel
@@ -462,8 +487,21 @@ function App() {
             loading={loading}
           />
 
-        </section>
+        </DeferredSection>
 
+        {/* ==================================
+            APPLICATION SETTINGS
+            DEFERRED LOADING
+        ================================== */}
+
+        <DeferredSection
+          id="settings"
+          title="Application Settings"
+        >
+
+          <SettingsPanel />
+
+        </DeferredSection>
 
         {/* ==================================
             FOOTER
@@ -498,7 +536,7 @@ function App() {
 
             <p className="mt-2 text-slate-600">
 
-              Version {APP_VERSION} — Under Development
+              Version {APP_VERSION}
 
             </p>
 
@@ -509,7 +547,7 @@ function App() {
       </main>
 
     </DashboardLayout>
-
+    </SettingsProvider>
   );
 
 }

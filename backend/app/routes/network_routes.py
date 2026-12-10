@@ -1,15 +1,10 @@
 import asyncio
 
-from contextlib import asynccontextmanager
-
 from fastapi import (
     APIRouter,
+    HTTPException,
     WebSocket,
-    WebSocketDisconnect
-)
-
-from app.collectors.wifi_collector import (
-    get_wifi_information
+    WebSocketDisconnect,
 )
 
 from app.collectors.network_collector import (
@@ -22,35 +17,60 @@ from app.services.telemetry_service import (
 
 
 # ==========================================
-# TELEMETRY LIFECYCLE
+# NETWORK ROUTER
 # ==========================================
 
-@asynccontextmanager
-async def lifespan(app):
-
-    await telemetry_service.start()
-
-    try:
-        yield
-    finally:
-        await telemetry_service.stop()
-
-
 router = APIRouter(
+
     prefix="/api/network",
-    tags=["Network Intelligence"],
-    lifespan=lifespan
+
+    tags=["Network Intelligence"]
+
 )
 
 
 # ==========================================
+# WEBSOCKET CONFIGURATION
+# ==========================================
+
+WEBSOCKET_INTERVAL = 1.0
+
+ALLOWED_ORIGINS = {
+
+    "http://127.0.0.1:5173",
+
+    "http://localhost:5173",
+
+    "http://127.0.0.1:8000",
+
+    "http://localhost:8000",
+
+}
+
+
+# ==========================================
 # WI-FI INFORMATION
+# SHARED TELEMETRY CACHE
 # ==========================================
 
 @router.get("/wifi")
-def wifi_information():
+async def wifi_information():
 
-    return get_wifi_information()
+    snapshot = (
+        telemetry_service.get_wifi_snapshot()
+    )
+
+    if snapshot is None:
+
+        raise HTTPException(
+
+            status_code=503,
+
+            detail="Wi-Fi telemetry is initializing"
+
+        )
+
+    return snapshot
 
 
 # ==========================================
@@ -98,20 +118,23 @@ async def network_telemetry():
 # ==========================================
 
 @router.websocket("/ws")
-async def websocket_endpoint(websocket: WebSocket):
+async def websocket_endpoint(
+    websocket: WebSocket
+):
 
-    allowed_origins = {
-        "http://127.0.0.1:5173",
-        "http://localhost:5173",
-        "http://127.0.0.1:8000",
-        "http://localhost:8000"
-    }
+    origin = websocket.headers.get(
+        "origin"
+    )
 
-    origin = websocket.headers.get("origin")
+    if (
+        origin is not None
+        and origin not in ALLOWED_ORIGINS
+    ):
 
-    if origin is not None and origin not in allowed_origins:
+        await websocket.close(
+            code=1008
+        )
 
-        await websocket.close(code=1008)
         return
 
     await websocket.accept()
@@ -121,10 +144,19 @@ async def websocket_endpoint(websocket: WebSocket):
         while True:
 
             await websocket.send_json(
+
                 telemetry_service.get_snapshot()
+
             )
 
-            await asyncio.sleep(1)
+            await asyncio.sleep(
+                WEBSOCKET_INTERVAL
+            )
 
     except (WebSocketDisconnect, OSError):
+
         pass
+
+    except asyncio.CancelledError:
+
+        raise

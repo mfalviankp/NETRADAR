@@ -2,6 +2,9 @@ import logging
 import queue
 import threading
 import time
+from contextlib import nullcontext
+
+from app.settings.service import settings_service
 
 from pathlib import Path
 
@@ -56,6 +59,8 @@ class HistoryStorageService:
     def __init__(
         self,
         path: Path = DATABASE_PATH,
+        retention_days=lambda: RETENTION_DAYS,
+        retention_lock=None,
     ):
 
         self.path = Path(path)
@@ -69,6 +74,9 @@ class HistoryStorageService:
         )
 
         self.lock = threading.Lock()
+        self.writer_lock = threading.Lock()
+        self.retention_days = retention_days
+        self.retention_lock = retention_lock or nullcontext()
 
         self.stop_event = threading.Event()
 
@@ -353,96 +361,64 @@ class HistoryStorageService:
     # ======================================
 
     def apply_retention(self):
-
-        try:
-
-            deleted = self.repository.prune(
-                RETENTION_DAYS
-            )
-
+        with self.writer_lock, self.retention_lock:
+            deleted = self.repository.prune(self.retention_days())
             with self.lock:
-
                 self.pruned_records += deleted
+            return deleted
 
-        except Exception:
-
-            logger.exception(
-                "History retention cleanup failed."
-            )
-
-            with self.lock:
-
-                self.last_error = (
-                    "Retention cleanup failed."
-                )
-
-
-    # ======================================
-    # BACKGROUND WRITER
-    # ======================================
+    def clear_history(self):
+        # Serialize with batches and block producers until the clear commits.
+        with self.writer_lock, self.lock:
+            deleted = self.repository.clear()
+            queued = 0
+            while not self.queue.empty():
+                self.queue.get_nowait()
+                self.queue.task_done()
+                queued += 1
+            self.last_samples.clear()
+            return {"deleted_records": deleted, "discarded_queued_records": queued}
 
     def writer_loop(self):
-
         next_cleanup = 0.0
+        previous_retention = None
 
-        while True:
-
-            if (
-                self.stop_event.is_set()
-                and self.queue.empty()
-            ):
-                break
-
+        while not self.stop_event.is_set() or not self.queue.empty():
             now = time.monotonic()
-
-            if now >= next_cleanup:
-
-                self.apply_retention()
-
-                next_cleanup = (
-                    now + RETENTION_CHECK_INTERVAL
-                )
-
             try:
+                retention = self.retention_days()
+                if now >= next_cleanup or retention != previous_retention:
+                    previous_retention = retention
+                    next_cleanup = now + RETENTION_CHECK_INTERVAL
+                    self.apply_retention()
+            except Exception:
+                logger.exception("History retention cleanup failed.")
+                with self.lock:
+                    self.last_error = "Retention cleanup failed."
 
-                first = self.queue.get(
-                    timeout=0.5
-                )
+            with self.writer_lock:
+                batch = []
+                while len(batch) < MAX_BATCH_SIZE:
+                    try:
+                        batch.append(self.queue.get_nowait())
+                    except queue.Empty:
+                        break
+                if batch:
+                    try:
+                        self.write_records(batch)
+                    finally:
+                        for _ in batch:
+                            self.queue.task_done()
 
-            except queue.Empty:
-
-                continue
-
-            batch = [first]
-
-            while len(batch) < MAX_BATCH_SIZE:
-
-                try:
-
-                    batch.append(
-                        self.queue.get_nowait()
-                    )
-
-                except queue.Empty:
-
-                    break
-
-            try:
-
-                self.write_records(batch)
-
-            finally:
-
-                for _ in batch:
-
-                    self.queue.task_done()
-
+            if not batch:
+                self.stop_event.wait(0.25)
 
     # ======================================
     # STORAGE STATUS
     # ======================================
 
     def status(self):
+        retention_days = self.retention_days()
 
         with self.lock:
 
@@ -480,7 +456,7 @@ class HistoryStorageService:
 
                 "pruned_records": self.pruned_records,
 
-                "retention_days": RETENTION_DAYS,
+                "retention_days": retention_days,
 
                 "last_error": self.last_error,
             }
@@ -490,4 +466,7 @@ class HistoryStorageService:
 # SHARED STORAGE INSTANCE
 # ==========================================
 
-history_storage = HistoryStorageService()
+history_storage = HistoryStorageService(
+    retention_days=lambda: settings_service.get_settings().storage.retention_days,
+    retention_lock=settings_service.lock,
+)

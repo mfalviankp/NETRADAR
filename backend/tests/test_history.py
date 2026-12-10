@@ -77,6 +77,35 @@ class TestHistoryStorage(unittest.TestCase):
             self.path
         )
 
+    def test_retention_uses_current_policy(self):
+        policy = [14]
+        storage = HistoryStorageService(self.path, retention_days=lambda: policy[0])
+        expired = traffic_sample()
+        expired["timestamp"] = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+        records = [
+            ("traffic", prepare_traffic("retention-test", expired)),
+            ("traffic", prepare_traffic("retention-test", traffic_sample())),
+        ]
+        self.repository.write_batch(records)
+        self.assertEqual(storage.apply_retention(), 0)
+        policy[0] = 7
+        self.assertEqual(storage.apply_retention(), 1)
+        self.assertEqual(storage.status()["retention_days"], 7)
+        self.assertEqual(self.repository.counts()["traffic_samples"], 1)
+
+    def test_clear_removes_stored_and_queued_history(self):
+        storage = HistoryStorageService(self.path)
+        record = ("traffic", prepare_traffic("clear-test", traffic_sample()))
+        self.repository.write_batch([record])
+        storage.queue.put_nowait(record)
+
+        result = storage.clear_history()
+
+        self.assertEqual(result, {"deleted_records": 1, "discarded_queued_records": 1})
+        self.assertEqual(storage.queue.unfinished_tasks, 0)
+        self.assertEqual(sum(self.repository.counts().values()), 0)
+        self.assertEqual(self.repository.write_batch([record]), 1)
+
     def start_storage(self):
 
         storage = HistoryStorageService(

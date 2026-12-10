@@ -55,3 +55,10 @@ Thumbs.db
 # Generated reports
 /reports/*.csv
 /reports/*.pdf
+
+# ==========================================
+# NETRADAR LOCAL SETTINGS
+# ==========================================
+
+/config/settings.json
+/config/.settings-*.tmp

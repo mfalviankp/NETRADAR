@@ -404,3 +404,17 @@ export function getHistoryAlerts(
     signal,
   );
 }
+
+export async function maintainHistory(action: "cleanup" | "clear"): Promise<{
+  deleted_records: number;
+  discarded_queued_records?: number;
+}> {
+  const response = await fetch(`${BASE_URL}/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-NETRADAR-Settings": "1" },
+    credentials: "omit",
+    body: JSON.stringify({ confirmed: true }),
+  });
+  if (!response.ok) throw new Error(`History maintenance failed (${response.status}).`);
+  return response.json();
+}

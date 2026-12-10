@@ -1,5 +1,11 @@
 import axios from "axios";
 
+import type {
+    StaticThresholdKey,
+    ThresholdPair,
+} from "./settingsApi";
+
+
 export type AlertSeverity =
     | "warning"
     | "critical";
@@ -25,6 +31,36 @@ export type TrafficDirection =
     | "download"
     | "upload";
 
+
+// ==========================================
+// DYNAMIC ANOMALY CONFIGURATION
+// ==========================================
+
+export interface StaticThresholdConfiguration
+    extends ThresholdPair {
+
+    direction: "high" | "low";
+}
+
+export interface AnomalyConfiguration {
+
+    adaptive_enabled: boolean;
+
+    warning_z_score: number;
+
+    critical_z_score: number;
+
+    static_thresholds: Record<
+        StaticThresholdKey,
+        StaticThresholdConfiguration
+    >;
+}
+
+
+// ==========================================
+// ALERT TYPES
+// ==========================================
+
 export interface ActiveAlert {
     id: string;
     key: string;
@@ -46,12 +82,14 @@ export interface AlertEvent {
     id: string;
     alert_id: string;
     key: string;
+
     kind:
         | "opened"
         | "escalated"
         | "recovered"
         | "closed"
         | "acknowledged";
+
     title: string;
     severity: EventSeverity;
     message: string;
@@ -68,6 +106,11 @@ export interface AnomalySummary {
     recovered: number;
     total_events: number;
 }
+
+
+// ==========================================
+// TELEMETRY TYPES
+// ==========================================
 
 export interface Baseline {
     sample_count: number;
@@ -93,12 +136,19 @@ export interface Freshness {
     fresh: boolean;
 }
 
+
+// ==========================================
+// ANOMALY SNAPSHOT
+// ==========================================
+
 export interface AnomalySnapshot {
     engine_id: string;
     status: EngineStatus;
     timestamp: string;
     network_generation: number;
     wifi_connected: boolean | null;
+
+    configuration?: AnomalyConfiguration;
 
     freshness: Record<
         "wifi" | "traffic" | "latency",
@@ -121,6 +171,11 @@ export interface AnomalySnapshot {
     events: AlertEvent[];
 }
 
+
+// ==========================================
+// API CONFIGURATION
+// ==========================================
+
 export const ANOMALY_WS_URL =
     "ws://127.0.0.1:8000/api/anomalies/ws";
 
@@ -129,7 +184,72 @@ const client = axios.create({
     timeout: 5000,
 });
 
-// Basic response-envelope validation.
+
+// ==========================================
+// SNAPSHOT VALIDATION
+// ==========================================
+
+const THRESHOLD_KEYS: StaticThresholdKey[] = [
+    "internet_latency",
+    "gateway_latency",
+    "internet_jitter",
+    "packet_loss",
+    "wifi_signal",
+];
+
+function validConfiguration(
+    config: AnomalyConfiguration,
+): boolean {
+
+    if (
+        !config
+        || typeof config !== "object"
+        || typeof config.adaptive_enabled !== "boolean"
+        || !Number.isFinite(config.warning_z_score)
+        || !Number.isFinite(config.critical_z_score)
+        || config.warning_z_score < 1
+        || config.warning_z_score > 10
+        || config.critical_z_score > 20
+        || config.warning_z_score >= config.critical_z_score
+        || !config.static_thresholds
+    ) {
+        return false;
+    }
+
+    return THRESHOLD_KEYS.every((key) => {
+
+        const threshold = config.static_thresholds[key];
+
+        if (
+            !threshold
+            || !Number.isFinite(threshold.warning)
+            || !Number.isFinite(threshold.critical)
+        ) {
+            return false;
+        }
+
+        if (key === "wifi_signal") {
+
+            return (
+                threshold.direction === "low"
+                && threshold.critical >= -120
+                && threshold.warning <= -1
+                && threshold.critical < threshold.warning
+            );
+        }
+
+        const maximum =
+            key === "packet_loss" ? 100 : 5000;
+
+        return (
+            threshold.direction === "high"
+            && threshold.warning >= 0
+            && threshold.critical <= maximum
+            && threshold.warning < threshold.critical
+        );
+    });
+}
+
 
 export function parseAnomalySnapshot(
     value: unknown,
@@ -156,8 +276,20 @@ export function parseAnomalySnapshot(
         throw new Error("Invalid anomaly snapshot.");
     }
 
+    if (
+        data.configuration !== undefined
+        && !validConfiguration(data.configuration)
+    ) {
+        throw new Error("Invalid anomaly configuration.");
+    }
+
     return data as AnomalySnapshot;
 }
+
+
+// ==========================================
+// GET ANOMALY SNAPSHOT
+// ==========================================
 
 export async function getAnomalySnapshot(
     signal?: AbortSignal,
@@ -170,6 +302,11 @@ export async function getAnomalySnapshot(
 
     return parseAnomalySnapshot(response.data);
 }
+
+
+// ==========================================
+// ACKNOWLEDGE ALERT
+// ==========================================
 
 export async function acknowledgeAlert(
     alertId: string,

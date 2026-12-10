@@ -170,3 +170,42 @@ button:not(:disabled) {
     transition-duration: 0.01ms !important;
   }
 }
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --app-background: #f1f5f9;
+  --app-surface: #fff;
+  --app-border: #cbd5e1;
+  --app-primary: #0e7490;
+  --color-slate-950: #f8fafc;
+  --color-slate-900: #f1f5f9;
+  --color-slate-800: #cbd5e1;
+  --color-slate-700: #94a3b8;
+  --color-slate-600: #64748b;
+  --color-slate-500: #475569;
+  --color-slate-400: #475569;
+  --color-slate-300: #334155;
+  --color-slate-200: #1e293b;
+  --color-slate-100: #0f172a;
+  --color-cyan-300: #0e7490;
+  --color-cyan-400: #0e7490;
+  --color-emerald-400: #047857;
+  --color-amber-300: #92400e;
+  --color-amber-400: #92400e;
+  --color-red-300: #b91c1c;
+  --color-red-400: #b91c1c;
+}
+
+:root[data-theme="light"] body { color: var(--color-slate-200); }
+
+:root[data-theme="light"] :is(h1, h2, h3, h4, p, span).text-white {
+  color: var(--color-slate-100);
+}
+
+:root[data-theme="light"] * {
+  scrollbar-color: #94a3b8 var(--app-background);
+}
+
+:root[data-theme="light"] .recharts-cartesian-axis-tick-value {
+  fill: #475569;
+}

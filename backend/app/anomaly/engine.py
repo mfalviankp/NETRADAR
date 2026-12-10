@@ -10,6 +10,7 @@ from app.anomaly.config import (
     MIN_UPLOAD_MBPS,
     MAX_TRAFFIC_POINTS,
     SOURCE_MAX_AGE,
+    STATIC_THRESHOLDS,
 )
 
 from app.anomaly.models import (
@@ -26,6 +27,10 @@ from app.anomaly.detectors import (
 from app.anomaly.alert_manager import AlertManager
 
 from app.history.storage_service import history_storage
+
+from app.settings.models import get_default_settings
+
+from app.settings.service import settings_service
 
 
 logger = logging.getLogger(__name__)
@@ -48,6 +53,8 @@ LATENCY_KEYS = (
     "gateway_no_reply",
 )
 
+STATIC_KEYS = tuple(STATIC_THRESHOLDS)
+
 
 # ==========================================
 # ANOMALY ENGINE
@@ -55,15 +62,20 @@ LATENCY_KEYS = (
 
 class AnomalyEngine:
 
-    def __init__(self, history=None):
+    def __init__(
+        self,
+        history=None,
+        settings_provider=None,
+    ):
 
         self.lock = RLock()
-
         self.engine_id = str(uuid.uuid4())
 
         self.history = history
 
-        # Historical alert event integration.
+        self.settings_provider = settings_provider
+
+        self.applied_settings = get_default_settings()
 
         self.manager = AlertManager(
             event_sink=(
@@ -73,8 +85,6 @@ class AnomalyEngine:
             )
         )
 
-        # Network session initialization.
-
         self.epoch = 0
 
         self.manager.session_id = (
@@ -82,10 +92,7 @@ class AnomalyEngine:
         )
 
         self.scope = None
-
         self.wifi_connected = None
-
-        # Telemetry source tracking.
 
         self.last_seen = {
             "wifi": None,
@@ -98,8 +105,6 @@ class AnomalyEngine:
             "traffic": False,
             "latency": False,
         }
-
-        # Adaptive traffic detectors.
 
         self.detectors = {
 
@@ -137,24 +142,196 @@ class AnomalyEngine:
 
 
     # ======================================
+    # DYNAMIC SETTINGS SYNCHRONIZATION
+    # ======================================
+
+    def synchronize_settings(self):
+
+        if self.settings_provider is None:
+            return
+
+        current = self.settings_provider()
+
+        previous = self.applied_settings
+
+        if current == previous:
+            return
+
+        old_anomaly = previous.anomaly
+        new_anomaly = current.anomaly
+
+        changed_static_keys = [
+
+            key
+
+            for key in STATIC_KEYS
+
+            if getattr(old_anomaly, key)
+            != getattr(new_anomaly, key)
+        ]
+
+        if changed_static_keys:
+
+            self.close_configured_rules(
+                changed_static_keys,
+                "Static anomaly thresholds changed. "
+                "Recovery was not verified.",
+            )
+
+        z_score_changed = (
+
+            old_anomaly.warning_z_score
+            != new_anomaly.warning_z_score
+
+            or old_anomaly.critical_z_score
+            != new_anomaly.critical_z_score
+        )
+
+        adaptive_changed = (
+
+            old_anomaly.adaptive_enabled
+            != new_anomaly.adaptive_enabled
+        )
+
+        sampling_changed = (
+
+            previous.monitoring.traffic_interval_seconds
+            != current.monitoring.traffic_interval_seconds
+        )
+
+        if (
+            z_score_changed
+            or adaptive_changed
+            or sampling_changed
+        ):
+
+            if adaptive_changed:
+
+                reason = (
+                    "Adaptive detection enabled."
+                    if new_anomaly.adaptive_enabled
+                    else "Adaptive detection disabled."
+                )
+
+            elif sampling_changed:
+
+                reason = (
+                    "Traffic sampling interval changed."
+                )
+
+            else:
+
+                reason = (
+                    "Adaptive Z-score thresholds changed."
+                )
+
+            self.close_configured_rules(
+                TRAFFIC_KEYS,
+                reason + " Recovery was not verified.",
+            )
+
+            for name, detector in self.detectors.items():
+
+                detector.configure(
+                    new_anomaly.warning_z_score,
+                    new_anomaly.critical_z_score,
+                )
+
+                # Reset baseline only when the
+                # sampling process changes.
+
+                if adaptive_changed or sampling_changed:
+
+                    detector.reset()
+
+                # Old displayed thresholds must not
+                # remain after configuration changes.
+
+                self.baseline[name] = (
+                    detector.evaluate(None)[1]
+                )
+
+            logger.info(
+                "Adaptive anomaly configuration updated."
+            )
+
+        if changed_static_keys:
+
+            logger.info(
+                "Static anomaly configuration updated: %s",
+                ", ".join(changed_static_keys),
+            )
+
+        self.applied_settings = current
+
+
+    # ======================================
+    # CONFIGURATION-BASED ALERT CLOSURE
+    # ======================================
+
+    def close_configured_rules(
+        self,
+        keys,
+        reason,
+    ):
+
+        for key in keys:
+
+            self.manager.close_alert(
+                key=key,
+                recovered=False,
+                reason=reason,
+            )
+
+        self.manager.invalidate(keys)
+
+
+    # ======================================
+    # CURRENT STATIC THRESHOLD
+    # ======================================
+
+    def static_signal(
+        self,
+        key,
+        title,
+        value,
+        unit,
+    ):
+
+        threshold = getattr(
+            self.applied_settings.anomaly,
+            key,
+        )
+
+        return detect_static(
+            key=key,
+            title=title,
+            value=value,
+            unit=unit,
+            threshold_config={
+                "warning": threshold.warning,
+                "critical": threshold.critical,
+                "direction": (
+                    STATIC_THRESHOLDS[key]["direction"]
+                ),
+            },
+        )
+
+
+    # ======================================
     # NETWORK SESSION GENERATION
     # ======================================
 
     def generation(self):
 
         with self.lock:
-
             return self.epoch
 
 
     def reset_scope(self, scope):
 
         self.epoch += 1
-
         self.scope = scope
-
-        # Close previous network alerts before
-        # assigning a new session ID.
 
         self.manager.close_scope(
             excluded_keys=(
@@ -162,13 +339,9 @@ class AnomalyEngine:
             ),
         )
 
-        # Assign the new historical session.
-
         self.manager.session_id = (
             f"{self.engine_id}:{self.epoch}"
         )
-
-        # Reset adaptive traffic baselines.
 
         for name, detector in self.detectors.items():
 
@@ -180,12 +353,9 @@ class AnomalyEngine:
 
             self.traffic_history[name].clear()
 
-        # Invalidate previous measurements.
-
         for source in ("traffic", "latency"):
 
             self.last_seen[source] = None
-
             self.source_valid[source] = False
 
 
@@ -198,7 +368,6 @@ class AnomalyEngine:
         seen = self.last_seen[source]
 
         if seen is None:
-
             return None
 
         return max(0.0, now - seen)
@@ -231,14 +400,12 @@ class AnomalyEngine:
         connected = data.get("connected")
 
         if (
-
             status not in {
                 "success",
                 "connected",
                 "disconnected",
                 "partial",
             }
-
             or not isinstance(connected, bool)
         ):
 
@@ -252,14 +419,10 @@ class AnomalyEngine:
 
         scope = None
 
-        # Identify the current Wi-Fi session.
-
         if connected is True:
 
             interface = data.get("interface")
-
             ssid = data.get("ssid")
-
             bssid = data.get("bssid")
 
             if all(
@@ -275,16 +438,10 @@ class AnomalyEngine:
             ):
 
                 scope = (
-
                     interface.strip(),
-
                     ssid,
-
                     bssid.strip().lower(),
                 )
-
-        # Reset network-specific detectors
-        # when the network session changes.
 
         if (
 
@@ -305,9 +462,7 @@ class AnomalyEngine:
                 "wifi_signal",
             ])
 
-        # ==================================
-        # WIFI CONNECTIVITY RULE
-        # ==================================
+        # Wi-Fi connectivity rule.
 
         level = (
 
@@ -341,9 +496,7 @@ class AnomalyEngine:
             )
         )
 
-        # ==================================
-        # WIFI RSSI RULE
-        # ==================================
+        # Dynamic Wi-Fi RSSI threshold.
 
         rssi = (
 
@@ -354,13 +507,12 @@ class AnomalyEngine:
             )
 
             if scope is not None
-
             else None
         )
 
         self.manager.process(
 
-            detect_static(
+            self.static_signal(
                 key="wifi_signal",
                 title="Weak Wi-Fi Signal",
                 value=rssi,
@@ -379,6 +531,10 @@ class AnomalyEngine:
 
         source_valid = False
 
+        adaptive_enabled = (
+            self.applied_settings.anomaly.adaptive_enabled
+        )
+
         for direction, detector in self.detectors.items():
 
             value = (
@@ -389,42 +545,42 @@ class AnomalyEngine:
                 )
 
                 if status == "success"
-
                 else None
             )
 
             if value is not None:
-
                 source_valid = True
 
-            signal, baseline = detector.evaluate(
-                value
-            )
+            if adaptive_enabled:
+
+                signal, baseline = detector.evaluate(
+                    value
+                )
+
+                self.manager.process(signal)
+
+                level = signal.level
+
+            else:
+
+                # Keep raw telemetry visible without
+                # evaluating traffic spike rules.
+
+                _, baseline = detector.evaluate(None)
+
+                level = "unknown"
 
             self.baseline[direction] = baseline
 
-            self.manager.process(signal)
-
             self.traffic_history[direction].append({
-
                 "timestamp": utc_now(),
-
                 "value": value,
-
-                "warning": baseline[
-                    "warning_mbps"
-                ],
-
-                "critical": baseline[
-                    "critical_mbps"
-                ],
-
-                "level": signal.level,
+                "warning": baseline["warning_mbps"],
+                "critical": baseline["critical_mbps"],
+                "level": level,
             })
 
-        self.source_valid["traffic"] = (
-            source_valid
-        )
+        self.source_valid["traffic"] = source_valid
 
 
     # ======================================
@@ -434,19 +590,15 @@ class AnomalyEngine:
     def observe_latency(self, data):
 
         gateway = data.get("gateway")
-
         internet = data.get("internet")
 
         if not isinstance(gateway, dict):
-
             gateway = {}
 
         if not isinstance(internet, dict):
-
             internet = {}
 
         gateway_status = gateway.get("status")
-
         internet_status = internet.get("status")
 
         valid_statuses = {
@@ -461,10 +613,6 @@ class AnomalyEngine:
             or internet_status in valid_statuses
         )
 
-        # ==================================
-        # GATEWAY RTT
-        # ==================================
-
         gateway_rtt = (
 
             valid_number(
@@ -473,13 +621,8 @@ class AnomalyEngine:
             )
 
             if gateway_status == "success"
-
             else None
         )
-
-        # ==================================
-        # INTERNET RTT
-        # ==================================
 
         internet_rtt = (
 
@@ -489,13 +632,8 @@ class AnomalyEngine:
             )
 
             if internet_status == "success"
-
             else None
         )
-
-        # ==================================
-        # INTERNET JITTER
-        # ==================================
 
         jitter = (
 
@@ -505,32 +643,20 @@ class AnomalyEngine:
             )
 
             if internet_status == "success"
-
             else None
         )
-
-        # ==================================
-        # INTERNET PACKET LOSS
-        # ==================================
 
         packet_loss = (
 
             valid_number(
-                internet.get(
-                    "packet_loss_percent"
-                ),
+                internet.get("packet_loss_percent"),
                 minimum=0,
                 maximum=100,
             )
 
             if internet_status in valid_statuses
-
             else None
         )
-
-        # ==================================
-        # STATIC THRESHOLD DETECTION
-        # ==================================
 
         metrics = (
 
@@ -567,7 +693,7 @@ class AnomalyEngine:
 
             self.manager.process(
 
-                detect_static(
+                self.static_signal(
                     key=key,
                     title=title,
                     value=value,
@@ -575,9 +701,7 @@ class AnomalyEngine:
                 )
             )
 
-        # ==================================
-        # GATEWAY ICMP NO RESPONSE
-        # ==================================
+        # Gateway ICMP no-response rule.
 
         if gateway_status == "no_reply":
 
@@ -597,17 +721,13 @@ class AnomalyEngine:
 
             gateway_level = "normal"
 
-            message = (
-                "Gateway ICMP reply observed."
-            )
+            message = "Gateway ICMP reply observed."
 
         else:
 
             gateway_level = "unknown"
 
-            message = (
-                "Gateway measurement unavailable."
-            )
+            message = "Gateway measurement unavailable."
 
         self.manager.process(
 
@@ -621,7 +741,7 @@ class AnomalyEngine:
 
 
     # ======================================
-    # INGEST ONE NEW COLLECTOR RESULT
+    # INGEST COLLECTOR RESULT
     # ======================================
 
     def observe(
@@ -632,28 +752,24 @@ class AnomalyEngine:
     ):
 
         if source not in SOURCE_MAX_AGE:
-
             return
 
         if not isinstance(data, dict):
-
             data = {}
 
         with self.lock:
 
+            # Apply settings atomically before detection.
+
+            self.synchronize_settings()
+
             now = time.monotonic()
 
-            # ==================================
-            # NETWORK SESSION VALIDATION
-            # ==================================
+            # Network session validation.
 
             if source != "wifi":
 
-                # Discard results from a previous
-                # observed network session.
-
                 if generation != self.epoch:
-
                     return
 
                 if (
@@ -668,9 +784,7 @@ class AnomalyEngine:
 
                     return
 
-            # ==================================
-            # SOURCE FRESHNESS VALIDATION
-            # ==================================
+            # Telemetry freshness validation.
 
             age = self.source_age(
                 source,
@@ -700,9 +814,7 @@ class AnomalyEngine:
 
             self.last_seen[source] = now
 
-            # ==================================
-            # EXISTING ANOMALY DETECTION
-            # ==================================
+            # Evaluate telemetry.
 
             if source == "wifi":
 
@@ -719,22 +831,17 @@ class AnomalyEngine:
 
                 self.observe_latency(data)
 
-            # ==================================
-            # STAGE 8: HISTORICAL PERSISTENCE
-            # ==================================
+            # Historical persistence.
 
             if self.history is not None:
 
                 try:
 
                     self.history.record_sample(
-
                         source=source,
-
                         session_id=(
                             f"{self.engine_id}:{self.epoch}"
                         ),
-
                         data=data,
                     )
 
@@ -747,7 +854,7 @@ class AnomalyEngine:
 
 
     # ======================================
-    # ACKNOWLEDGMENT
+    # ALERT ACKNOWLEDGMENT
     # ======================================
 
     def acknowledge(self, alert_id):
@@ -781,11 +888,8 @@ class AnomalyEngine:
                 freshness[source] = {
 
                     "age_seconds": (
-
                         round(age, 1)
-
                         if age is not None
-
                         else None
                     ),
 
@@ -795,9 +899,7 @@ class AnomalyEngine:
                     ),
                 }
 
-            # ==================================
-            # ENGINE STATUS
-            # ==================================
+            anomaly = self.applied_settings.anomaly
 
             if not freshness["wifi"]["fresh"]:
 
@@ -814,17 +916,19 @@ class AnomalyEngine:
             elif not all(
 
                 item["fresh"]
-
                 for item in freshness.values()
             ):
 
                 status = "degraded"
 
-            elif not all(
+            elif (
 
-                item["ready"]
+                anomaly.adaptive_enabled
 
-                for item in self.baseline.values()
+                and not all(
+                    item["ready"]
+                    for item in self.baseline.values()
+                )
             ):
 
                 status = "warming_up"
@@ -832,10 +936,6 @@ class AnomalyEngine:
             else:
 
                 status = "monitoring"
-
-            # ==================================
-            # BUILD ENGINE RESPONSE
-            # ==================================
 
             result = {
 
@@ -852,11 +952,43 @@ class AnomalyEngine:
                     self.wifi_connected
 
                     if freshness["wifi"]["fresh"]
-
                     else None
                 ),
 
                 "freshness": freshness,
+
+                "configuration": {
+
+                    "adaptive_enabled": (
+                        anomaly.adaptive_enabled
+                    ),
+
+                    "warning_z_score": (
+                        anomaly.warning_z_score
+                    ),
+
+                    "critical_z_score": (
+                        anomaly.critical_z_score
+                    ),
+
+                    "static_thresholds": {
+
+                        key: {
+                            **getattr(
+                                anomaly,
+                                key,
+                            ).model_dump(),
+
+                            "direction": (
+                                STATIC_THRESHOLDS[key][
+                                    "direction"
+                                ]
+                            ),
+                        }
+
+                        for key in STATIC_KEYS
+                    },
+                },
 
                 "baseline": {
 
@@ -869,9 +1001,7 @@ class AnomalyEngine:
                 "traffic_history": {
 
                     name: [
-
                         dict(point)
-
                         for point in history
                     ]
 
@@ -892,7 +1022,8 @@ class AnomalyEngine:
 # ==========================================
 
 anomaly_engine = AnomalyEngine(
-    history=history_storage
+    history=history_storage,
+    settings_provider=settings_service.get_settings,
 )
 
 
@@ -909,24 +1040,16 @@ def collect_with_alerts(
 
     generation = anomaly_engine.generation()
 
-    # Execute the existing collector normally.
-
     result = collector(
         *args,
         **kwargs,
     )
 
-    # Anomaly processing must not break
-    # existing telemetry collection.
-
     try:
 
         anomaly_engine.observe(
-
             source=source,
-
             data=result,
-
             generation=generation,
         )
 

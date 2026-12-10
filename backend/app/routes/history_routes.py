@@ -1,6 +1,9 @@
 import logging
 import sqlite3
 
+from pydantic import BaseModel, ConfigDict
+from app.routes.settings_routes import require_settings_header
+
 from typing import Literal
 from fastapi.responses import (
     StreamingResponse,
@@ -25,10 +28,6 @@ from fastapi import (
 
 from app.history.database import (
     get_database_status,
-)
-
-from app.history.repository import (
-    HistoryRepository,
 )
 
 from app.history.storage_service import (
@@ -301,7 +300,7 @@ def get_series(
 def history_status():
 
     database = execute_history_query(
-        get_database_status
+        get_database_status, history_storage.path
     )
 
     storage = history_storage.status()
@@ -309,7 +308,7 @@ def history_status():
     if database["status"] == "ready":
 
         counts = execute_history_query(
-            HistoryRepository().counts
+            history_storage.repository.counts
         )
 
     else:
@@ -342,6 +341,22 @@ def history_status():
 # ==========================================
 # TRAFFIC HISTORY
 # ==========================================
+
+class HistoryMaintenanceConfirmation(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    confirmed: Literal[True]
+
+
+@router.post("/cleanup", dependencies=[Depends(require_settings_header)])
+def cleanup_history(payload: HistoryMaintenanceConfirmation):
+    return {"deleted_records": execute_history_query(history_storage.apply_retention)}
+
+
+@router.post("/clear", dependencies=[Depends(require_settings_header)])
+def clear_history(payload: HistoryMaintenanceConfirmation):
+    return execute_history_query(history_storage.clear_history)
+
 
 @router.get("/traffic")
 def traffic_history(

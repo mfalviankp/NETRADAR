@@ -26,6 +26,10 @@ from app.routes.anomaly_routes import (
     router as anomaly_router
 )
 
+from app.routes.history_routes import (
+    router as history_router
+)
+
 from app.services.telemetry_service import (
     telemetry_service
 )
@@ -33,8 +37,19 @@ from app.services.telemetry_service import (
 from app.history.storage_service import (
     history_storage
 )
-from app.routes.history_routes import (
-    router as history_router
+
+from app.security.config import (
+    FRONTEND_ORIGINS,
+)
+
+from app.security.middleware import (
+    LocalSecurityMiddleware,
+)
+from app.routes.settings_routes import (
+    router as settings_router
+)
+from app.settings.service import (
+    settings_service,
 )
 
 # ==========================================
@@ -43,7 +58,7 @@ from app.routes.history_routes import (
 
 APP_NAME = "NETRADAR"
 
-APP_VERSION = "0.8.0-dev"
+APP_VERSION = "1.0.0"
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -59,28 +74,24 @@ async def lifespan(app: FastAPI):
         "Starting NETRADAR backend..."
     )
 
-    # ======================================
-    # INITIALIZE HISTORICAL STORAGE
-    # ======================================
+    await asyncio.to_thread(settings_service.initialize)
+
+    logger.info("NETRADAR application settings loaded.")
 
     await asyncio.to_thread(
         history_storage.start
     )
 
-    logger.info(
-        "NETRADAR history storage started."
-    )
-
     try:
-
-        # ==================================
-        # START REAL-TIME TELEMETRY
-        # ==================================
 
         await telemetry_service.start()
 
         logger.info(
             "NETRADAR telemetry service started."
+        )
+
+        logger.info(
+            "NETRADAR local security policy enabled."
         )
 
         logger.info(
@@ -97,8 +108,6 @@ async def lifespan(app: FastAPI):
 
         try:
 
-            # Stop incoming telemetry first.
-
             await telemetry_service.stop()
 
             logger.info(
@@ -106,9 +115,6 @@ async def lifespan(app: FastAPI):
             )
 
         finally:
-
-            # Drain pending database records
-            # before stopping the history writer.
 
             await asyncio.to_thread(
                 history_storage.stop
@@ -140,6 +146,7 @@ app = FastAPI(
     version=APP_VERSION,
 
     lifespan=lifespan,
+
 )
 
 
@@ -151,16 +158,44 @@ app.add_middleware(
 
     CORSMiddleware,
 
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
+    allow_origins=list(
+        FRONTEND_ORIGINS
+    ),
 
     allow_credentials=False,
 
-    allow_methods=["*"],
+    allow_methods=[
+        "GET",
+        "POST",
+        "OPTIONS",
+    ],
 
-    allow_headers=["*"],
+    allow_headers=[
+        "Content-Type",
+        "Accept",
+        "X-Network-Identity",
+        "X-NETRADAR-Diagnostics",
+        "X-NETRADAR-Anomaly",
+        "X-NETRADAR-Settings",
+    ],
+
+    expose_headers=[
+        "Content-Disposition",
+        "Retry-After",
+    ],
+
+)
+
+
+# ==========================================
+# GLOBAL SECURITY MIDDLEWARE
+# ==========================================
+
+# Registered after CORS so that the local
+# access policy runs before CORS handling.
+
+app.add_middleware(
+    LocalSecurityMiddleware
 )
 
 
@@ -177,6 +212,8 @@ app.include_router(diagnostics_router)
 app.include_router(anomaly_router)
 
 app.include_router(history_router)
+
+app.include_router(settings_router)
 
 
 # ==========================================
@@ -195,6 +232,7 @@ def root():
         "status": "running",
 
         "message": "Welcome to NETRADAR API",
+
     }
 
 
@@ -212,6 +250,7 @@ def health_check():
         "timestamp": datetime.now(
             timezone.utc
         ).isoformat(),
+
     }
 
 
@@ -239,6 +278,7 @@ def system_information():
         "memory_usage": (
             psutil.virtual_memory().percent
         ),
+
     }
 
 
@@ -287,10 +327,13 @@ def network_interfaces():
                     "address": address.address,
 
                     "netmask": address.netmask,
+
                 }
 
                 for address in addresses
+
             ],
+
         })
 
     return {

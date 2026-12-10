@@ -11,6 +11,7 @@ import {
     BellOff,
     CheckCircle2,
     Clock,
+    Settings,
     ShieldAlert,
     Wifi,
 } from "lucide-react";
@@ -29,6 +30,10 @@ import {
 import { useAnomalies } from "../hooks/useAnomalies";
 
 import {
+    useSharedSettings,
+} from "../context/settingsContext";
+
+import {
     acknowledgeAlert,
 } from "../services/anomalyApi";
 
@@ -38,6 +43,10 @@ import type {
     TrafficDirection,
 } from "../services/anomalyApi";
 
+
+// ==========================================
+// CONFIGURATION
+// ==========================================
 
 const PANEL =
     "min-w-0 rounded-2xl border border-slate-800 bg-[#101827] p-4 sm:p-5";
@@ -50,6 +59,15 @@ const ENGINE_LABELS: Record<EngineStatus, string> = {
     monitoring: "Monitoring Active",
 };
 
+type BrowserPermission =
+    | NotificationPermission
+    | "unsupported";
+
+
+// ==========================================
+// FORMATTING UTILITIES
+// ==========================================
+
 function formatNumber(
     value: number | null | undefined,
     unit = "",
@@ -58,7 +76,9 @@ function formatNumber(
     if (
         typeof value !== "number"
         || !Number.isFinite(value)
-    ) return "--";
+    ) {
+        return "--";
+    }
 
     return (
         value.toLocaleString("en-US", {
@@ -68,6 +88,7 @@ function formatNumber(
     );
 }
 
+
 function formatTime(value: string): string {
 
     const date = new Date(value);
@@ -76,6 +97,29 @@ function formatTime(value: string): string {
         ? "--"
         : date.toLocaleTimeString("id-ID");
 }
+
+
+// ==========================================
+// BROWSER PERMISSION UTILITY
+// ==========================================
+
+function getBrowserPermission(): BrowserPermission {
+
+    if (
+        typeof window === "undefined"
+        || !("Notification" in window)
+        || !window.isSecureContext
+    ) {
+        return "unsupported";
+    }
+
+    return Notification.permission;
+}
+
+
+// ==========================================
+// SEVERITY BADGE
+// ==========================================
 
 function SeverityBadge({
     severity,
@@ -91,15 +135,41 @@ function SeverityBadge({
                 : "border-blue-500/30 bg-blue-500/10 text-blue-400";
 
     return (
-        <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium capitalize ${color}`}>
+        <span
+            className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium capitalize ${color}`}
+        >
             {severity}
         </span>
     );
 }
 
+
+// ==========================================
+// ANOMALY PANEL
+// ==========================================
+
 export default function AnomalyPanel() {
 
+    // ======================================
+    // ANOMALY DATA CONNECTION
+    // ======================================
+
     const { snapshot, connection } = useAnomalies();
+
+
+    // ======================================
+    // SHARED SETTINGS
+    // ======================================
+
+    const { settings } = useSharedSettings();
+
+    const notificationPreferences =
+        settings?.notifications;
+
+
+    // ======================================
+    // COMPONENT STATE
+    // ======================================
 
     const [direction, setDirection] =
         useState<TrafficDirection>("upload");
@@ -107,17 +177,22 @@ export default function AnomalyPanel() {
     const [filter, setFilter] =
         useState<"all" | EventSeverity>("all");
 
-    const [notificationsEnabled, setNotificationsEnabled] =
-        useState(false);
-
     const [notificationMessage, setNotificationMessage] =
         useState("");
+
+    const [browserPermission, setBrowserPermission] =
+        useState<BrowserPermission>(getBrowserPermission);
 
     const [ackBusy, setAckBusy] =
         useState<string | null>(null);
 
     const [actionError, setActionError] =
         useState("");
+
+
+    // ======================================
+    // EVENT DUPLICATION PROTECTION
+    // ======================================
 
     const seenEvents = useRef<{
         engineId: string;
@@ -128,63 +203,161 @@ export default function AnomalyPanel() {
         connection === "websocket"
         || connection === "rest";
 
+
     // ======================================
-    // BROWSER NOTIFICATION
+    // BROWSER PERMISSION SYNCHRONIZATION
     // ======================================
-
-    async function toggleNotifications() {
-
-        if (notificationsEnabled) {
-
-            setNotificationsEnabled(false);
-
-            setNotificationMessage(
-                "Browser notifications disabled in NETRADAR.",
-            );
-
-            return;
-        }
-
-        if (
-            !("Notification" in window)
-            || !window.isSecureContext
-        ) {
-
-            setNotificationMessage(
-                "Notifications are not supported in this browser context.",
-            );
-
-            return;
-        }
-
-        try {
-
-            const permission =
-                Notification.permission === "granted"
-                    ? "granted"
-                    : await Notification.requestPermission();
-
-            const allowed = permission === "granted";
-
-            setNotificationsEnabled(allowed);
-
-            setNotificationMessage(
-                allowed
-                    ? "Browser notifications enabled."
-                    : "Browser notification permission was not granted.",
-            );
-
-        } catch {
-
-            setNotificationMessage(
-                "Unable to enable browser notifications.",
-            );
-        }
-    }
 
     useEffect(() => {
 
-        if (!snapshot) return;
+        let active = true;
+
+        let permissionStatus: PermissionStatus | null = null;
+
+        function refreshPermission() {
+
+            if (active) {
+
+                setBrowserPermission(
+                    getBrowserPermission(),
+                );
+            }
+        }
+
+        refreshPermission();
+
+        window.addEventListener(
+            "focus",
+            refreshPermission,
+        );
+
+        document.addEventListener(
+            "visibilitychange",
+            refreshPermission,
+        );
+
+        // Observe browser permission changes
+        // when supported by the browser.
+
+        if (
+            "permissions" in navigator
+            && getBrowserPermission() !== "unsupported"
+        ) {
+
+            void navigator.permissions
+                .query({
+                    name: "notifications",
+                })
+                .then((result) => {
+
+                    if (!active) return;
+
+                    permissionStatus = result;
+
+                    permissionStatus.addEventListener(
+                        "change",
+                        refreshPermission,
+                    );
+
+                    refreshPermission();
+                })
+                .catch(() => {
+
+                    // Focus and visibility listeners
+                    // remain available as fallback.
+
+                });
+        }
+
+        return () => {
+
+            active = false;
+
+            window.removeEventListener(
+                "focus",
+                refreshPermission,
+            );
+
+            document.removeEventListener(
+                "visibilitychange",
+                refreshPermission,
+            );
+
+            permissionStatus?.removeEventListener(
+                "change",
+                refreshPermission,
+            );
+        };
+
+    }, []);
+
+
+    // ======================================
+    // NOTIFICATION STATUS
+    // ======================================
+
+    const notificationsEnabled =
+
+        notificationPreferences?.desktop_enabled === true
+
+        && browserPermission === "granted"
+
+        && (
+            notificationPreferences.warning_enabled
+            || notificationPreferences.critical_enabled
+        );
+
+    const notificationStatus =
+
+        !notificationPreferences
+
+            ? "Preferences unavailable"
+
+            : !notificationPreferences.desktop_enabled
+
+                ? "Disabled"
+
+                : (
+                    !notificationPreferences.warning_enabled
+                    && !notificationPreferences.critical_enabled
+                )
+
+                    ? "All severities muted"
+
+                    : browserPermission === "unsupported"
+
+                        ? "Browser not supported"
+
+                        : browserPermission === "denied"
+
+                            ? "Blocked by browser"
+
+                            : browserPermission !== "granted"
+
+                                ? "Browser permission required"
+
+                                : !online
+
+                                    ? "Waiting for connection"
+
+                                    : "Enabled";
+
+
+    // ======================================
+    // PERSISTENT BROWSER NOTIFICATIONS
+    // ======================================
+
+    useEffect(() => {
+
+        // Skip retained events following
+        // an offline period.
+
+        if (!online || !snapshot) {
+
+            seenEvents.current = null;
+
+            return;
+        }
 
         const previous = seenEvents.current;
 
@@ -194,58 +367,105 @@ export default function AnomalyPanel() {
             ),
         );
 
-        // Do not replay old alerts on initial load
-        // or after the backend restarts.
-
-        if (
-            previous === null
-            || previous.engineId !== snapshot.engine_id
-        ) {
-
-            seenEvents.current = {
-                engineId: snapshot.engine_id,
-                ids: currentIds,
-            };
-
-            return;
-        }
-
-        const newEvents = snapshot.events.filter(
-            (event) =>
-                !previous.ids.has(event.id)
-                && (
-                    event.kind === "opened"
-                    || event.kind === "escalated"
-                ),
-        );
+        // Always track events, including when
+        // notifications are disabled.
 
         seenEvents.current = {
             engineId: snapshot.engine_id,
             ids: currentIds,
         };
 
-        if (
-            !notificationsEnabled
-            || newEvents.length === 0
-            || !("Notification" in window)
-            || Notification.permission !== "granted"
-        ) return;
+        // Do not replay existing events
+        // on initial load or backend restart.
 
-        const latest = newEvents[0];
+        if (
+            previous === null
+            || previous.engineId !== snapshot.engine_id
+        ) {
+            return;
+        }
+
+        const newEvents = snapshot.events.filter(
+            (event) =>
+
+                !previous.ids.has(event.id)
+
+                && (
+                    event.kind === "opened"
+                    || event.kind === "escalated"
+                ),
+        );
+
+        // Use saved preferences rather than
+        // unsaved Settings Panel draft values.
+
+        if (
+
+            !notificationPreferences?.desktop_enabled
+
+            || newEvents.length === 0
+
+            || getBrowserPermission() !== "granted"
+
+        ) {
+            return;
+        }
+
+        // Filter notification severity.
+
+        const allowedEvents = newEvents.filter(
+            (event) => {
+
+                if (event.severity === "warning") {
+
+                    return notificationPreferences.warning_enabled;
+                }
+
+                if (event.severity === "critical") {
+
+                    return notificationPreferences.critical_enabled;
+                }
+
+                return false;
+            },
+        );
+
+        if (allowedEvents.length === 0) {
+
+            return;
+        }
+
+        // Prioritize critical events when
+        // multiple alerts arrive together.
+
+        const latest =
+
+            allowedEvents.find(
+                (event) => event.severity === "critical",
+            )
+
+            ?? allowedEvents[0];
+
+        if (!latest) return;
 
         try {
 
             new Notification(
 
-                newEvents.length > 1
-                    ? `NETRADAR — ${newEvents.length} new alerts`
-                    : `NETRADAR — ${latest.severity.toUpperCase()}`,
+                allowedEvents.length > 1
+
+                    ? `NETRADAR - ${allowedEvents.length} new alerts`
+
+                    : `NETRADAR - ${latest.severity.toUpperCase()}`,
 
                 {
                     body: `${latest.title}: ${latest.message}`,
+
                     tag: `netradar-${snapshot.engine_id}`,
                 },
             );
+
+            setNotificationMessage("");
 
         } catch {
 
@@ -254,17 +474,25 @@ export default function AnomalyPanel() {
             );
         }
 
-    }, [snapshot, notificationsEnabled]);
+    }, [
+        snapshot,
+        online,
+        notificationPreferences,
+    ]);
+
 
     // ======================================
-    // ACKNOWLEDGMENT
+    // ALERT ACKNOWLEDGMENT
     // ======================================
 
     async function handleAcknowledge(
         alertId: string,
     ) {
 
-        if (ackBusy !== null || !online) return;
+        if (ackBusy !== null || !online) {
+
+            return;
+        }
 
         setAckBusy(alertId);
 
@@ -277,7 +505,8 @@ export default function AnomalyPanel() {
         } catch {
 
             setActionError(
-                "Unable to acknowledge this alert. It may have ended or the backend may be unavailable.",
+                "Unable to acknowledge this alert. " +
+                "It may have ended or the backend may be unavailable.",
             );
 
         } finally {
@@ -286,13 +515,20 @@ export default function AnomalyPanel() {
         }
     }
 
+
     // ======================================
-    // DERIVED DATA
+    // DERIVED ANOMALY DATA
     // ======================================
 
     const summary = snapshot?.summary;
 
-    const baseline = snapshot?.baseline[direction];
+    const configuration = snapshot?.configuration;
+
+    const adaptiveEnabled =
+        configuration?.adaptive_enabled ?? true;
+
+    const baseline =
+        snapshot?.baseline[direction];
 
     const activeAlerts =
         snapshot?.active_alerts ?? [];
@@ -305,6 +541,11 @@ export default function AnomalyPanel() {
             filter === "all"
             || event.severity === filter,
     );
+
+
+    // ======================================
+    // TRAFFIC CHART DATA
+    // ======================================
 
     const chartData = (
         snapshot?.traffic_history[direction] ?? []
@@ -319,41 +560,70 @@ export default function AnomalyPanel() {
         critical: point.critical,
 
         anomaly:
+
             point.level === "warning"
             || point.level === "critical"
+
                 ? point.value
+
                 : null,
+
     }));
 
+
+    // ======================================
+    // ENGINE CONNECTION STATUS
+    // ======================================
+
     const engineLabel =
+
         !online
+
             ? connection === "connecting"
+
                 ? "Connecting"
+
                 : "Backend Offline"
+
             : snapshot
+
                 ? ENGINE_LABELS[snapshot.status]
+
                 : "Waiting for Data";
 
     const engineColor =
+
         online && snapshot?.status === "monitoring"
+
             ? "text-emerald-400"
+
             : "text-amber-400";
+
+
+    // ======================================
+    // MOST RECENT ANOMALY
+    // ======================================
 
     const latestDetection = events.find(
         (event) =>
+
             event.kind === "opened"
+
             || event.kind === "escalated",
     );
 
+
     // ======================================
-    // DASHBOARD
+    // DASHBOARD RENDERING
     // ======================================
 
     return (
 
         <section className="min-w-0 space-y-5">
 
-            {/* HEADER */}
+            {/* ==================================
+                HEADER
+            ================================== */}
 
             <div className={PANEL}>
 
@@ -362,76 +632,172 @@ export default function AnomalyPanel() {
                     <div className="flex items-start gap-3">
 
                         <div className="shrink-0 rounded-xl border border-red-500/20 bg-red-500/10 p-3">
+
                             <ShieldAlert
                                 size={25}
                                 className="text-red-400"
                             />
+
                         </div>
 
                         <div className="min-w-0">
 
                             <h2 className="text-xl font-bold text-white sm:text-2xl">
+
                                 Anomaly Alerts
+
                             </h2>
 
                             <p className="mt-1 text-sm text-slate-400">
+
                                 Real-time network anomaly detection
                                 and alert management.
+
                             </p>
 
                         </div>
 
                     </div>
 
+                    {/* ENGINE CONNECTION */}
+
                     <div className="flex flex-wrap items-center gap-3">
 
                         <span className={`inline-flex items-center gap-2 text-xs ${engineColor}`}>
 
-                            <span className="h-2 w-2 rounded-full bg-current"/>
+                            <span className="h-2 w-2 rounded-full bg-current" />
 
                             {engineLabel}
 
                         </span>
 
                         <span className="rounded-full border border-slate-700 px-3 py-1.5 text-xs text-slate-400">
+
                             {connection === "websocket"
+
                                 ? "WebSocket Live"
+
                                 : connection === "rest"
+
                                     ? "REST Fallback"
+
                                     : "Not Connected"}
+
                         </span>
 
                     </div>
 
                 </div>
 
+
+                {/* ==================================
+                    PERSISTENT NOTIFICATION STATUS
+                ================================== */}
+
                 <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
 
-                    <div className="flex items-center gap-2 text-xs text-slate-400">
+                    <div className="flex flex-wrap items-center gap-3">
 
-                        <Bell size={16}/>
+                        <div className="flex items-center gap-2 text-xs text-slate-400">
 
-                        Browser Notifications
+                            <Bell size={16} />
+
+                            Browser Notifications
+
+                        </div>
+
+                        <span
+                            className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs ${
+                                notificationsEnabled && online
+
+                                    ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
+
+                                    : "border-slate-700 bg-slate-900 text-slate-400"
+                            }`}
+                        >
+
+                            {notificationsEnabled && online
+
+                                ? <Bell size={14} />
+
+                                : <BellOff size={14} />}
+
+                            {notificationStatus}
+
+                        </span>
 
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={() => void toggleNotifications()}
-                        className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-300 hover:border-cyan-500/40 hover:text-cyan-400"
+                    <a
+                        href="#settings"
+                        className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-300 transition hover:border-cyan-500/40 hover:text-cyan-400"
                     >
 
-                        {notificationsEnabled
-                            ? <BellOff size={15}/>
-                            : <Bell size={15}/>}
+                        <Settings size={15} />
 
-                        {notificationsEnabled
-                            ? "Disable Notifications"
-                            : "Enable Notifications"}
+                        Manage Notifications
 
-                    </button>
+                    </a>
 
                 </div>
+
+
+                {/* SEVERITY PREFERENCES */}
+
+                {notificationPreferences && (
+
+                    <div className="mt-3 flex flex-wrap gap-2">
+
+                        <span
+                            className={`rounded-md border px-2.5 py-1 text-xs ${
+                                notificationPreferences.desktop_enabled
+                                && notificationPreferences.warning_enabled
+
+                                    ? "border-amber-500/20 bg-amber-500/5 text-amber-400"
+
+                                    : "border-slate-800 text-slate-600"
+                            }`}
+                        >
+
+                            Warning preference: {
+
+                                notificationPreferences.desktop_enabled
+                                && notificationPreferences.warning_enabled
+
+                                    ? "On"
+
+                                    : "Off"
+
+                            }
+
+                        </span>
+
+                        <span
+                            className={`rounded-md border px-2.5 py-1 text-xs ${
+                                notificationPreferences.desktop_enabled
+                                && notificationPreferences.critical_enabled
+
+                                    ? "border-red-500/20 bg-red-500/5 text-red-400"
+
+                                    : "border-slate-800 text-slate-600"
+                            }`}
+                        >
+
+                            Critical preference: {
+
+                                notificationPreferences.desktop_enabled
+                                && notificationPreferences.critical_enabled
+
+                                    ? "On"
+
+                                    : "Off"
+
+                            }
+
+                        </span>
+
+                    </div>
+                )}
 
                 {notificationMessage && (
 
@@ -439,32 +805,48 @@ export default function AnomalyPanel() {
                         role="status"
                         className="mt-3 text-xs text-slate-400"
                     >
+
                         {notificationMessage}
+
                     </p>
+
                 )}
 
             </div>
 
 
-            {/* CONNECTION STATE */}
+            {/* ==================================
+                CONNECTION STATE
+            ================================== */}
 
             {!online && (
 
-                <div role="status" className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-relaxed text-amber-300">
+                <div
+                    role="status"
+                    className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-relaxed text-amber-300"
+                >
 
                     Alert data is currently unavailable or stale.
                     NETRADAR will attempt to reconnect automatically.
 
                 </div>
+
             )}
 
             {!snapshot && (
 
                 <div className={`${PANEL} py-10 text-center text-sm text-slate-500`}>
+
                     Waiting for anomaly engine data...
+
                 </div>
+
             )}
 
+
+            {/* ==================================
+                ANOMALY DASHBOARD
+            ================================== */}
 
             {snapshot && (
 
@@ -513,7 +895,9 @@ export default function AnomalyPanel() {
                                     <div className="flex items-center justify-between gap-2">
 
                                         <p className="text-xs text-slate-400">
+
                                             {item.label}
+
                                         </p>
 
                                         <Icon
@@ -524,7 +908,9 @@ export default function AnomalyPanel() {
                                     </div>
 
                                     <p className={`mt-4 text-2xl font-semibold tabular-nums sm:text-3xl ${item.color}`}>
+
                                         {item.value ?? "--"}
+
                                     </p>
 
                                 </div>
@@ -534,16 +920,23 @@ export default function AnomalyPanel() {
                     </div>
 
 
-                    {/* TELEMETRY FRESHNESS */}
+                    {/* ==================================
+                        TELEMETRY FRESHNESS
+                    ================================== */}
 
                     <div className={PANEL}>
 
                         <div className="flex items-center gap-2">
 
-                            <Wifi size={18} className="text-cyan-400"/>
+                            <Wifi
+                                size={18}
+                                className="text-cyan-400"
+                            />
 
                             <h3 className="text-sm font-semibold text-slate-200">
+
                                 Telemetry Source Status
+
                             </h3>
 
                         </div>
@@ -559,26 +952,39 @@ export default function AnomalyPanel() {
                                     >
 
                                         <p className="text-xs capitalize text-slate-400">
+
                                             {name}
+
                                         </p>
 
-                                        <p className={`mt-2 text-sm font-medium ${
-                                            online && item.fresh
-                                                ? "text-emerald-400"
-                                                : "text-amber-400"
-                                        }`}>
+                                        <p
+                                            className={`mt-2 text-sm font-medium ${
+                                                online && item.fresh
+
+                                                    ? "text-emerald-400"
+
+                                                    : "text-amber-400"
+                                            }`}
+                                        >
+
                                             {online && item.fresh
+
                                                 ? "Fresh"
+
                                                 : "Unavailable / stale"}
+
                                         </p>
 
                                         <p className="mt-1 text-xs text-slate-500">
+
                                             Last sample age: {
+
                                                 formatNumber(
                                                     item.age_seconds,
                                                     "s",
                                                 )
                                             }
+
                                         </p>
 
                                     </div>
@@ -590,13 +996,136 @@ export default function AnomalyPanel() {
                     </div>
 
 
-                    {/* ADAPTIVE TRAFFIC BASELINE */}
+                    {/* ==================================
+                        ANOMALY CONFIGURATION
+                    ================================== */}
+
+                    {configuration && (
+
+                        <div className={PANEL}>
+
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+
+                                <div className="flex items-center gap-2">
+
+                                    <Settings
+                                        size={18}
+                                        className="text-cyan-400"
+                                    />
+
+                                    <h3 className="text-sm font-semibold text-slate-200">
+
+                                        Active Anomaly Configuration
+
+                                    </h3>
+
+                                </div>
+
+                                <a
+                                    href="#settings"
+                                    className="text-xs text-cyan-400 transition hover:text-cyan-300"
+                                >
+
+                                    Manage Settings
+
+                                </a>
+
+                            </div>
+
+                            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+
+                                <div className="rounded-xl border border-slate-800 bg-[#080e19] p-4">
+
+                                    <p className="text-xs text-slate-500">
+
+                                        Adaptive Detection
+
+                                    </p>
+
+                                    <p
+                                        className={`mt-2 text-lg font-semibold ${
+                                            adaptiveEnabled
+
+                                                ? "text-emerald-400"
+
+                                                : "text-amber-400"
+                                        }`}
+                                    >
+
+                                        {adaptiveEnabled
+
+                                            ? "Enabled"
+
+                                            : "Disabled"}
+
+                                    </p>
+
+                                </div>
+
+                                <div className="rounded-xl border border-slate-800 bg-[#080e19] p-4">
+
+                                    <p className="text-xs text-slate-500">
+
+                                        Configured Warning Z-Score
+
+                                    </p>
+
+                                    <p className="mt-2 text-lg font-semibold text-amber-400">
+
+                                        {formatNumber(
+                                            configuration.warning_z_score,
+                                            "σ",
+                                        )}
+
+                                    </p>
+
+                                </div>
+
+                                <div className="rounded-xl border border-slate-800 bg-[#080e19] p-4">
+
+                                    <p className="text-xs text-slate-500">
+
+                                        Configured Critical Z-Score
+
+                                    </p>
+
+                                    <p className="mt-2 text-lg font-semibold text-red-400">
+
+                                        {formatNumber(
+                                            configuration.critical_z_score,
+                                            "σ",
+                                        )}
+
+                                    </p>
+
+                                </div>
+
+                            </div>
+
+                            <p className="mt-3 text-xs leading-relaxed text-slate-500">
+
+                                {online
+
+                                    ? "Configuration reported by the anomaly engine."
+
+                                    : "Last known configuration. Backend connection unavailable."}
+
+                            </p>
+
+                        </div>
+
+                    )}
+
+
+                    {/* ==================================
+                        ADAPTIVE TRAFFIC BASELINE
+                    ================================== */}
 
                     <div className={PANEL}>
 
                         <div className="flex flex-wrap items-center justify-between gap-3">
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
 
                                 <Activity
                                     size={19}
@@ -604,10 +1133,37 @@ export default function AnomalyPanel() {
                                 />
 
                                 <h3 className="text-sm font-semibold text-slate-200">
+
                                     Adaptive Traffic Baseline
+
                                 </h3>
 
+                                {configuration && (
+
+                                    <span
+                                        className={`rounded-full border px-2.5 py-1 text-[10px] font-medium ${
+                                            adaptiveEnabled
+
+                                                ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
+
+                                                : "border-amber-500/20 bg-amber-500/10 text-amber-400"
+                                        }`}
+                                    >
+
+                                        {adaptiveEnabled
+
+                                            ? "Enabled"
+
+                                            : "Disabled"}
+
+                                    </span>
+
+                                )}
+
                             </div>
+
+
+                            {/* TRAFFIC DIRECTION */}
 
                             <div className="flex gap-1 rounded-lg border border-slate-800 bg-[#080e19] p-1">
 
@@ -621,12 +1177,17 @@ export default function AnomalyPanel() {
                                             onClick={() => setDirection(item)}
                                             className={`rounded-md px-3 py-2 text-xs capitalize ${
                                                 direction === item
+
                                                     ? "bg-cyan-500/10 text-cyan-400"
+
                                                     : "text-slate-500 hover:text-slate-200"
                                             }`}
                                         >
+
                                             {item}
+
                                         </button>
+
                                     ),
                                 )}
 
@@ -634,96 +1195,194 @@ export default function AnomalyPanel() {
 
                         </div>
 
-                        {baseline && !baseline.ready && (
 
-                            <div className="mt-4 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
+                        {/* ==================================
+                            ADAPTIVE DETECTION DISABLED
+                        ================================== */}
 
-                                <div className="flex items-center justify-between gap-2 text-xs">
+                        {!adaptiveEnabled && (
 
-                                    <span className="text-cyan-400">
-                                        Collecting baseline samples
-                                    </span>
+                            <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
 
-                                    <span className="text-slate-300">
-                                        {baseline.sample_count}/
-                                        {baseline.minimum_samples}
-                                    </span>
+                                <ShieldAlert
+                                    size={19}
+                                    className="mt-0.5 shrink-0 text-amber-400"
+                                />
 
-                                </div>
+                                <div>
 
-                                <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-800">
+                                    <p className="text-sm font-medium text-amber-300">
 
-                                    <div
-                                        className="h-full rounded-full bg-cyan-500"
-                                        style={{
-                                            width: `${
-                                                Math.min(
-                                                    100,
-                                                    baseline.sample_count
-                                                    / Math.max(
-                                                        1,
-                                                        baseline.minimum_samples,
-                                                    )
-                                                    * 100,
-                                                )
-                                            }%`,
-                                        }}
-                                    />
+                                        Adaptive Detection Disabled
+
+                                    </p>
+
+                                    <p className="mt-2 text-xs leading-relaxed text-slate-400">
+
+                                        Traffic measurements remain available,
+                                        but new adaptive traffic spike alerts
+                                        will not be generated.
+
+                                        Static anomaly detection remains active.
+
+                                    </p>
+
+                                    <a
+                                        href="#settings"
+                                        className="mt-3 inline-block text-xs text-cyan-400 hover:text-cyan-300"
+                                    >
+
+                                        Manage Anomaly Settings
+
+                                    </a>
 
                                 </div>
 
                             </div>
+
                         )}
 
-                        <div className="mt-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
 
-                            {[
-                                {
-                                    label: "Baseline Mean",
-                                    value: formatNumber(
-                                        baseline?.mean_mbps,
-                                        "Mbps",
-                                    ),
-                                },
-                                {
-                                    label: "Z-score",
-                                    value: formatNumber(
-                                        baseline?.z_score,
-                                    ),
-                                },
-                                {
-                                    label: "Warning Threshold",
-                                    value: formatNumber(
-                                        baseline?.warning_mbps,
-                                        "Mbps",
-                                    ),
-                                },
-                                {
-                                    label: "Critical Threshold",
-                                    value: formatNumber(
-                                        baseline?.critical_mbps,
-                                        "Mbps",
-                                    ),
-                                },
-                            ].map((item) => (
+                        {/* ==================================
+                            BASELINE WARM-UP
+                        ================================== */}
 
-                                <div
-                                    key={item.label}
-                                    className="min-w-0 rounded-xl border border-slate-800 bg-[#080e19] p-3"
-                                >
+                        {adaptiveEnabled
+                            && baseline
+                            && !baseline.ready
+                            && (
 
-                                    <p className="text-xs text-slate-500">
-                                        {item.label}
-                                    </p>
+                                <div className="mt-4 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
 
-                                    <p className="mt-2 break-words text-sm font-semibold text-slate-200 sm:text-lg">
-                                        {item.value}
-                                    </p>
+                                    <div className="flex items-center justify-between gap-2 text-xs">
+
+                                        <span className="text-cyan-400">
+
+                                            Collecting baseline samples
+
+                                        </span>
+
+                                        <span className="text-slate-300">
+
+                                            {baseline.sample_count}/
+                                            {baseline.minimum_samples}
+
+                                        </span>
+
+                                    </div>
+
+                                    <div
+                                        role="progressbar"
+                                        aria-label="Adaptive baseline warm-up"
+                                        aria-valuemin={0}
+                                        aria-valuemax={Math.max(
+                                            1,
+                                            baseline.minimum_samples,
+                                        )}
+                                        aria-valuenow={Math.min(
+                                            baseline.sample_count,
+                                            Math.max(
+                                                1,
+                                                baseline.minimum_samples,
+                                            ),
+                                        )}
+                                        className="mt-3 h-2 overflow-hidden rounded-full bg-slate-800"
+                                    >
+
+                                        <div
+                                            className="h-full rounded-full bg-cyan-500 transition-all"
+                                            style={{
+                                                width: `${
+                                                    Math.min(
+                                                        100,
+                                                        baseline.sample_count
+                                                        / Math.max(
+                                                            1,
+                                                            baseline.minimum_samples,
+                                                        )
+                                                        * 100,
+                                                    )
+                                                }%`,
+                                            }}
+                                        />
+
+                                    </div>
 
                                 </div>
-                            ))}
 
-                        </div>
+                            )}
+
+
+                        {/* ==================================
+                            BASELINE STATISTICS
+                        ================================== */}
+
+                        {adaptiveEnabled && (
+
+                            <div className="mt-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+
+                                {[
+                                    {
+                                        label: "Baseline Mean",
+
+                                        value: formatNumber(
+                                            baseline?.mean_mbps,
+                                            "Mbps",
+                                        ),
+                                    },
+                                    {
+                                        label: "Z-Score",
+
+                                        value: formatNumber(
+                                            baseline?.z_score,
+                                        ),
+                                    },
+                                    {
+                                        label: "Warning Threshold",
+
+                                        value: formatNumber(
+                                            baseline?.warning_mbps,
+                                            "Mbps",
+                                        ),
+                                    },
+                                    {
+                                        label: "Critical Threshold",
+
+                                        value: formatNumber(
+                                            baseline?.critical_mbps,
+                                            "Mbps",
+                                        ),
+                                    },
+                                ].map((item) => (
+
+                                    <div
+                                        key={item.label}
+                                        className="min-w-0 rounded-xl border border-slate-800 bg-[#080e19] p-3"
+                                    >
+
+                                        <p className="text-xs text-slate-500">
+
+                                            {item.label}
+
+                                        </p>
+
+                                        <p className="mt-2 break-words text-sm font-semibold text-slate-200 sm:text-lg">
+
+                                            {item.value}
+
+                                        </p>
+
+                                    </div>
+                                ))}
+
+                            </div>
+
+                        )}
+
+
+                        {/* ==================================
+                            TRAFFIC ANOMALY CHART
+                        ================================== */}
 
                         {chartData.length > 0 ? (
 
@@ -782,6 +1441,8 @@ export default function AnomalyPanel() {
                                             }}
                                         />
 
+                                        {/* RAW TRAFFIC */}
+
                                         <Line
                                             type="linear"
                                             dataKey="value"
@@ -792,6 +1453,8 @@ export default function AnomalyPanel() {
                                             connectNulls={false}
                                             isAnimationActive={false}
                                         />
+
+                                        {/* WARNING THRESHOLD */}
 
                                         <Line
                                             type="linear"
@@ -804,6 +1467,8 @@ export default function AnomalyPanel() {
                                             isAnimationActive={false}
                                         />
 
+                                        {/* CRITICAL THRESHOLD */}
+
                                         <Line
                                             type="linear"
                                             dataKey="critical"
@@ -814,6 +1479,8 @@ export default function AnomalyPanel() {
                                             connectNulls={false}
                                             isAnimationActive={false}
                                         />
+
+                                        {/* ABNORMAL SAMPLES */}
 
                                         <Line
                                             dataKey="anomaly"
@@ -838,20 +1505,29 @@ export default function AnomalyPanel() {
                         ) : (
 
                             <div className="mt-5 rounded-xl border border-dashed border-slate-700 p-10 text-center text-xs text-slate-500">
+
                                 No traffic samples available.
+
                             </div>
+
                         )}
 
                         <p className="mt-3 text-xs leading-relaxed text-slate-500">
-                            Abnormal points represent individual detector
-                            results. An active alert requires repeated
-                            violations.
+
+                            {adaptiveEnabled
+
+                                ? "Abnormal points represent individual detector results. An active alert requires repeated violations."
+
+                                : "Traffic monitoring continues while adaptive detection is disabled. Previously evaluated points and thresholds may remain visible in the chart."}
+
                         </p>
 
                     </div>
 
 
-                    {/* LATEST DETECTION */}
+                    {/* ==================================
+                        MOST RECENT DETECTION
+                    ================================== */}
 
                     {latestDetection && (
 
@@ -860,7 +1536,9 @@ export default function AnomalyPanel() {
                             <div className="flex flex-wrap items-center justify-between gap-3">
 
                                 <p className="text-xs text-slate-400">
+
                                     Most Recent Detection
+
                                 </p>
 
                                 <SeverityBadge
@@ -870,31 +1548,46 @@ export default function AnomalyPanel() {
                             </div>
 
                             <p className="mt-3 text-sm font-medium text-slate-200">
+
                                 {latestDetection.title}
+
                             </p>
 
-                            <p className="mt-2 text-xs text-slate-400">
+                            <p className="mt-2 break-words text-xs text-slate-400">
+
                                 {latestDetection.message}
-                                {" · "}
-                                {formatTime(latestDetection.timestamp)}
+
+                                {" | "}
+
+                                {formatTime(
+                                    latestDetection.timestamp,
+                                )}
+
                             </p>
 
                         </div>
+
                     )}
 
 
-                    {/* ACTIVE ALERTS */}
+                    {/* ==================================
+                        ACTIVE ALERTS
+                    ================================== */}
 
                     <div className={PANEL}>
 
                         <div className="flex items-center justify-between gap-2">
 
                             <h3 className="text-sm font-semibold text-slate-200">
+
                                 Active Alerts
+
                             </h3>
 
                             <span className="text-xs text-slate-500">
+
                                 {activeAlerts.length} active
+
                             </span>
 
                         </div>
@@ -905,9 +1598,15 @@ export default function AnomalyPanel() {
                                 role="alert"
                                 className="mt-3 text-xs text-red-400"
                             >
+
                                 {actionError}
+
                             </p>
+
                         )}
+
+
+                        {/* EMPTY ALERT STATE */}
 
                         {activeAlerts.length === 0 ? (
 
@@ -919,13 +1618,19 @@ export default function AnomalyPanel() {
                                 />
 
                                 <p className="mt-3 text-sm text-slate-300">
+
                                     No Active Alerts
+
                                 </p>
 
                                 <p className="mt-2 text-xs text-slate-500">
+
                                     No confirmed violations are currently
-                                    recorded. Check telemetry freshness
-                                    and baseline status.
+                                    recorded.
+
+                                    Check telemetry freshness and
+                                    detection status.
+
                                 </p>
 
                             </div>
@@ -944,7 +1649,9 @@ export default function AnomalyPanel() {
                                         <div className="flex flex-wrap items-center justify-between gap-3">
 
                                             <h4 className="text-sm font-semibold text-slate-200">
+
                                                 {alert.title}
+
                                             </h4>
 
                                             <SeverityBadge
@@ -954,59 +1661,73 @@ export default function AnomalyPanel() {
                                         </div>
 
                                         <p className="mt-3 font-mono text-lg font-semibold text-cyan-300">
+
                                             {formatNumber(
                                                 alert.value,
                                                 alert.unit,
                                             )}
+
                                         </p>
 
                                         <p className="mt-2 break-words text-xs leading-relaxed text-slate-400">
+
                                             {alert.message}
+
                                         </p>
 
                                         <p className="mt-2 text-xs text-slate-500">
+
                                             Latest violation threshold: {
+
                                                 formatNumber(
                                                     alert.threshold,
                                                     alert.unit,
                                                 )
                                             }
+
                                         </p>
 
                                         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-3">
 
                                             <div className="flex items-center gap-2 text-xs text-slate-500">
 
-                                                <Clock size={13}/>
+                                                <Clock size={13} />
 
                                                 Opened: {
-                                                    formatTime(alert.opened_at)
+
+                                                    formatTime(
+                                                        alert.opened_at,
+                                                    )
                                                 }
 
                                             </div>
 
+
+                                            {/* ACKNOWLEDGMENT */}
+
                                             <button
-
                                                 type="button"
-
                                                 disabled={
                                                     !online
                                                     || alert.acknowledged_at !== null
                                                     || ackBusy !== null
                                                 }
-
                                                 onClick={() =>
-                                                    void handleAcknowledge(alert.id)
+                                                    void handleAcknowledge(
+                                                        alert.id,
+                                                    )
                                                 }
-
                                                 className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-cyan-400 hover:border-cyan-500/40 disabled:cursor-not-allowed disabled:text-slate-600"
-
                                             >
 
                                                 {alert.acknowledged_at
+
                                                     ? "Acknowledged"
+
                                                     : ackBusy === alert.id
+
                                                         ? "Updating..."
+
                                                         : "Acknowledge"}
 
                                             </button>
@@ -1017,12 +1738,15 @@ export default function AnomalyPanel() {
                                 ))}
 
                             </div>
+
                         )}
 
                     </div>
 
 
-                    {/* EVENT FEED */}
+                    {/* ==================================
+                        ALERT EVENT FEED
+                    ================================== */}
 
                     <div className={PANEL}>
 
@@ -1031,15 +1755,23 @@ export default function AnomalyPanel() {
                             <div>
 
                                 <h3 className="text-sm font-semibold text-slate-200">
+
                                     Alert Event Feed
+
                                 </h3>
 
                                 <p className="mt-1 text-xs text-slate-500">
+
                                     {filteredEvents.length}/{events.length}
+
                                     {" retained events"}
+
                                 </p>
 
                             </div>
+
+
+                            {/* SEVERITY FILTER */}
 
                             <select
                                 aria-label="Filter alert severity"
@@ -1054,31 +1786,44 @@ export default function AnomalyPanel() {
                             >
 
                                 <option value="all">
+
                                     All Events
+
                                 </option>
 
                                 <option value="critical">
+
                                     Critical
+
                                 </option>
 
                                 <option value="warning">
+
                                     Warning
+
                                 </option>
 
                                 <option value="info">
+
                                     Info
+
                                 </option>
 
                             </select>
 
                         </div>
 
+
+                        {/* EVENT LIST */}
+
                         <div className="mt-4 max-h-[560px] space-y-3 overflow-y-auto">
 
                             {filteredEvents.length === 0 ? (
 
                                 <p className="py-8 text-center text-xs text-slate-500">
+
                                     No matching alert events.
+
                                 </p>
 
                             ) : filteredEvents.map((event) => (
@@ -1091,7 +1836,9 @@ export default function AnomalyPanel() {
                                     <div className="flex flex-wrap items-center justify-between gap-2">
 
                                         <p className="text-sm font-medium text-slate-200">
+
                                             {event.title}
+
                                         </p>
 
                                         <SeverityBadge
@@ -1101,47 +1848,97 @@ export default function AnomalyPanel() {
                                     </div>
 
                                     <p className="mt-2 break-words text-xs text-slate-400">
+
                                         {event.message}
+
                                     </p>
 
                                     <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs text-slate-500">
 
                                         <span className="capitalize">
+
                                             {event.kind}
+
                                         </span>
 
                                         <span>
-                                            {formatTime(event.timestamp)}
+
+                                            {formatTime(
+                                                event.timestamp,
+                                            )}
+
                                         </span>
 
                                     </div>
 
                                 </article>
+
                             ))}
+
+                        </div>
+
+                        <div className="mt-4 border-t border-slate-800 pt-3">
+
+                            <a
+                                href="#history"
+                                className="text-xs text-cyan-400 transition hover:text-cyan-300"
+                            >
+
+                                View Historical Alerts & Reports
+
+                            </a>
 
                         </div>
 
                     </div>
 
 
-                    {/* FOOTNOTE */}
+                    {/* ==================================
+                        FOOTNOTE
+                    ================================== */}
 
                     <footer className="rounded-xl border border-slate-800 bg-[#080e19] p-4 text-xs leading-relaxed text-slate-500">
 
-                        Rule-based and statistical alerts indicate
-                        unusual measurements, not confirmed cyberattacks.
-                        Event history is stored in memory and is cleared
-                        when the backend restarts.
+                        <p>
+
+                            Rule-based and statistical alerts indicate
+                            unusual measurements, not confirmed cyberattacks.
+
+                        </p>
 
                         <p className="mt-2">
-                            Last update: {formatTime(snapshot.timestamp)}
+
+                            Recent events are retained in memory.
+                            Historical alert events are queued for local
+                            SQLite storage and can be accessed through
+                            History & Reports after successful persistence.
+
+                        </p>
+
+                        <p className="mt-2">
+
+                            Desktop notifications depend on saved preferences,
+                            browser permission, and an active dashboard session.
+
+                        </p>
+
+                        <p className="mt-2">
+
+                            Last update: {
+
+                                formatTime(snapshot.timestamp)
+
+                            }
+
                         </p>
 
                     </footer>
 
                 </>
+
             )}
 
         </section>
+
     );
 }

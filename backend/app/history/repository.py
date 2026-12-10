@@ -1,5 +1,6 @@
 import math
 
+from collections import defaultdict
 from contextlib import closing
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -11,6 +12,12 @@ from app.history.database import (
 
 
 RETENTION_DAYS = 30
+HISTORY_TABLES = {
+    "traffic_samples": "sampled_at",
+    "latency_samples": "sampled_at",
+    "wifi_samples": "sampled_at",
+    "alert_events": "occurred_at",
+}
 
 
 # ==========================================
@@ -325,10 +332,33 @@ class HistoryRepository:
 
         self.path = Path(path)
 
+
+    # ======================================
+    # OPTIMIZED BATCH INSERTION
+    # ======================================
+
     def write_batch(self, records):
 
         if not records:
             return 0
+
+        # Group records by telemetry source.
+
+        grouped_records = defaultdict(list)
+
+        for source, values in records:
+
+            if source not in INSERT_STATEMENTS:
+                raise ValueError(
+                    f"Unknown history source: {source}"
+                )
+
+            grouped_records[source].append(
+                values
+            )
+
+        # Execute grouped inserts within
+        # a single atomic transaction.
 
         with closing(
             connect_database(self.path)
@@ -336,16 +366,19 @@ class HistoryRepository:
 
             with connection:
 
-                for source, values in records:
+                for source, values in grouped_records.items():
 
-                    statement = INSERT_STATEMENTS[source]
-
-                    connection.execute(
-                        statement,
+                    connection.executemany(
+                        INSERT_STATEMENTS[source],
                         values,
                     )
 
             return connection.total_changes
+
+
+    # ======================================
+    # DATA RETENTION
+    # ======================================
 
     def prune(
         self,
@@ -366,61 +399,23 @@ class HistoryRepository:
             - timedelta(days=retention_days)
         )
 
-        statements = (
-            """
-            DELETE FROM traffic_samples
-            WHERE sampled_at < ?
-            """,
+        with closing(connect_database(self.path)) as connection, connection:
+            for table, timestamp in HISTORY_TABLES.items():
+                connection.execute(
+                    f"DELETE FROM {table} WHERE {timestamp} < ?", (cutoff,)
+                )
+            return connection.total_changes
 
-            """
-            DELETE FROM latency_samples
-            WHERE sampled_at < ?
-            """,
-
-            """
-            DELETE FROM wifi_samples
-            WHERE sampled_at < ?
-            """,
-
-            """
-            DELETE FROM alert_events
-            WHERE occurred_at < ?
-            """,
-        )
-
-        with closing(
-            connect_database(self.path)
-        ) as connection:
-
-            with connection:
-
-                for statement in statements:
-
-                    connection.execute(
-                        statement,
-                        (cutoff,),
-                    )
-
+    def clear(self):
+        with closing(connect_database(self.path)) as connection, connection:
+            for table in HISTORY_TABLES:
+                connection.execute(f"DELETE FROM {table}")
             return connection.total_changes
 
     def counts(self):
-
-        tables = (
-            "traffic_samples",
-            "latency_samples",
-            "wifi_samples",
-            "alert_events",
-        )
-
-        with closing(
-            connect_database(self.path)
-        ) as connection:
-
+        with closing(connect_database(self.path)) as connection:
+            connection.execute("BEGIN")
             return {
-
-                table: connection.execute(
-                    f"SELECT COUNT(*) FROM {table}"
-                ).fetchone()[0]
-
-                for table in tables
+                table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                for table in HISTORY_TABLES
             }

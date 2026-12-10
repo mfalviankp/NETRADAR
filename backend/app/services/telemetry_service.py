@@ -13,8 +13,25 @@ from app.anomaly.engine import (
     collect_with_alerts,
 )
 
+from app.settings.service import (
+    settings_service,
+)
+
 
 logger = logging.getLogger(__name__)
+
+
+# ==========================================
+# DYNAMIC MONITORING CONFIGURATION
+# ==========================================
+
+async def get_monitoring_settings():
+
+    settings = await asyncio.to_thread(
+        settings_service.get_settings
+    )
+
+    return settings.monitoring
 
 
 # ==========================================
@@ -22,7 +39,6 @@ logger = logging.getLogger(__name__)
 # ==========================================
 
 def utc_now():
-
     return datetime.now(timezone.utc).isoformat()
 
 
@@ -44,11 +60,13 @@ class TelemetryService:
             "status": "initializing"
         }
 
+        self.wifi = {}
+
         self.tasks = []
 
-        self.interface = None
+        self.stop_event = asyncio.Event()
 
-        self.wifi = {}
+        self.interface = None
 
         self.network_identity = None
 
@@ -62,41 +80,87 @@ class TelemetryService:
     async def start(self):
 
         if self.tasks:
-
             return
+
+        self.stop_event = asyncio.Event()
+
+        if self.interface:
+            self.traffic_collector.reset(
+                self.interface
+            )
+
+        self.interface = None
+        self.network_identity = None
+
+        self.wifi = {}
+
+        self.traffic = {
+            "status": "initializing"
+        }
+
+        self.latency = {
+            "status": "initializing"
+        }
+
+        self.last_wifi_check = float("-inf")
+
+        monitoring = await get_monitoring_settings()
 
         self.tasks = [
 
             asyncio.create_task(
-                self.traffic_loop()
+                self.traffic_loop(),
+                name="netradar-traffic"
             ),
 
             asyncio.create_task(
-                self.latency_loop()
+                self.latency_loop(),
+                name="netradar-latency"
             ),
+
         ]
 
         logger.info(
             "NETRADAR telemetry service started"
         )
 
+        logger.info(
+            "Monitoring intervals: "
+            "traffic=%ss, wifi=%ss, latency=%ss",
+            monitoring.traffic_interval_seconds,
+            monitoring.wifi_interval_seconds,
+            monitoring.latency_interval_seconds,
+        )
+
 
     # ======================================
-    # SERVICE SHUTDOWN
+    # GRACEFUL SERVICE SHUTDOWN
     # ======================================
 
     async def stop(self):
 
-        for task in self.tasks:
+        if not self.tasks:
+            return
 
-            task.cancel()
+        logger.info(
+            "Stopping NETRADAR telemetry tasks..."
+        )
 
-        await asyncio.gather(
+        self.stop_event.set()
 
+        results = await asyncio.gather(
             *self.tasks,
-
             return_exceptions=True
         )
+
+        for result in results:
+
+            if isinstance(result, Exception):
+
+                logger.error(
+                    "Telemetry task stopped with error: %s",
+                    type(result).__name__
+                )
 
         self.tasks.clear()
 
@@ -106,23 +170,39 @@ class TelemetryService:
 
 
     # ======================================
+    # INTERRUPTIBLE DELAY
+    # ======================================
+
+    async def wait_interval(self, seconds):
+
+        if self.stop_event.is_set():
+            return
+
+        try:
+
+            await asyncio.wait_for(
+                self.stop_event.wait(),
+                timeout=seconds
+            )
+
+        except asyncio.TimeoutError:
+            pass
+
+
+    # ======================================
     # NETWORK IDENTITY
     # ======================================
 
     def get_network_identity(self):
 
         if self.wifi.get("connected") is not True:
-
             return None
 
         interface = self.wifi.get("interface")
-
         ssid = self.wifi.get("ssid")
-
         bssid = self.wifi.get("bssid")
 
         if not interface:
-
             return None
 
         return (
@@ -134,6 +214,7 @@ class TelemetryService:
             bssid.strip().lower()
             if isinstance(bssid, str)
             else None,
+
         )
 
 
@@ -145,61 +226,70 @@ class TelemetryService:
         self,
         source,
         data,
-        generation=None,
+        generation=None
     ):
 
         try:
 
             anomaly_engine.observe(
-
                 source=source,
-
                 data=data,
-
-                generation=generation,
+                generation=generation
             )
 
         except Exception:
 
             logger.exception(
                 "Unable to report unavailable anomaly source: %s",
-                source,
+                source
             )
 
 
     # ======================================
-    # WIFI COLLECTION
+    # DYNAMIC WIFI COLLECTION
     # ======================================
 
     async def update_wifi(self):
 
-        if (
-            time.monotonic()
-            - self.last_wifi_check
-            < 5
-        ):
+        if self.stop_event.is_set():
+            return
 
+        monitoring = await get_monitoring_settings()
+
+        wifi_interval = (
+            monitoring.wifi_interval_seconds
+        )
+
+        if (
+            time.monotonic() - self.last_wifi_check
+            < wifi_interval
+        ):
+            return
+
+        if self.stop_event.is_set():
             return
 
         try:
 
-            self.wifi = await asyncio.to_thread(
+            result = await asyncio.to_thread(
 
                 collect_with_alerts,
 
                 "wifi",
 
-                get_wifi_information,
+                get_wifi_information
+
             )
 
-            if not isinstance(self.wifi, dict):
+            if not isinstance(result, dict):
 
                 raise ValueError(
                     "Invalid Wi-Fi collector response"
                 )
 
-        except asyncio.CancelledError:
+            self.wifi = result
 
+        except asyncio.CancelledError:
             raise
 
         except Exception:
@@ -217,37 +307,47 @@ class TelemetryService:
                 "interface": None,
 
                 "timestamp": utc_now(),
+
             }
 
             self.report_unavailable(
-
                 "wifi",
-
-                self.wifi,
+                self.wifi
             )
 
         finally:
 
-            self.last_wifi_check = (
-                time.monotonic()
-            )
+            self.last_wifi_check = time.monotonic()
 
 
     # ======================================
-    # TRAFFIC COLLECTION LOOP
+    # SHARED WIFI CACHE
+    # ======================================
+
+    def get_wifi_snapshot(self):
+
+        if not self.wifi:
+            return None
+
+        return dict(self.wifi)
+
+
+    # ======================================
+    # DYNAMIC TRAFFIC COLLECTION LOOP
     # ======================================
 
     async def traffic_loop(self):
 
-        while True:
+        while not self.stop_event.is_set():
 
             generation = None
 
             try:
 
-                # Check Wi-Fi every five seconds.
-
                 await self.update_wifi()
+
+                if self.stop_event.is_set():
+                    break
 
                 connected = self.wifi.get(
                     "connected"
@@ -260,6 +360,7 @@ class TelemetryService:
                     if connected is True
 
                     else None
+
                 )
 
                 current_identity = (
@@ -267,8 +368,8 @@ class TelemetryService:
                 )
 
 
-                # Reset traffic counters when
-                # the observed network changes.
+                # Reset counters when the
+                # observed network changes.
 
                 if (
 
@@ -276,6 +377,7 @@ class TelemetryService:
 
                     or current_identity
                     != self.network_identity
+
                 ):
 
                     if self.interface:
@@ -290,22 +392,25 @@ class TelemetryService:
                         current_identity
                     )
 
+                    # Discard previous latency cache.
+
+                    self.latency = {
+                        "status": "initializing",
+                        "timestamp": utc_now()
+                    }
+
                     logger.info(
                         "Network session changed; "
-                        "traffic counters reset"
+                        "telemetry counters reset"
                     )
 
-
-                # Capture the current anomaly
-                # network generation.
 
                 generation = (
                     anomaly_engine.generation()
                 )
 
 
-                # Collect traffic and forward
-                # the new sample to anomaly engine.
+                # Collect traffic.
 
                 if interface:
 
@@ -317,12 +422,9 @@ class TelemetryService:
 
                         self.traffic_collector.collect,
 
-                        interface,
+                        interface
+
                     )
-
-
-                # Handle disconnected or
-                # unavailable Wi-Fi.
 
                 else:
 
@@ -335,11 +437,13 @@ class TelemetryService:
                             if connected is False
 
                             else "unavailable"
+
                         ),
 
                         "interface": None,
 
                         "timestamp": utc_now(),
+
                     }
 
                     self.report_unavailable(
@@ -348,14 +452,12 @@ class TelemetryService:
 
                         self.traffic,
 
-                        generation,
+                        generation
+
                     )
 
-
             except asyncio.CancelledError:
-
                 raise
-
 
             except Exception:
 
@@ -376,6 +478,7 @@ class TelemetryService:
                     "error": "Traffic collection failed",
 
                     "timestamp": utc_now(),
+
                 }
 
                 self.report_unavailable(
@@ -384,22 +487,30 @@ class TelemetryService:
 
                     self.traffic,
 
-                    generation,
+                    generation
+
                 )
 
 
-            # Preserve existing traffic interval.
+            # Read the latest monitoring configuration.
 
-            await asyncio.sleep(1)
+            if self.stop_event.is_set():
+                break
+
+            monitoring = await get_monitoring_settings()
+
+            await self.wait_interval(
+                monitoring.traffic_interval_seconds
+            )
 
 
     # ======================================
-    # LATENCY COLLECTION LOOP
+    # DYNAMIC LATENCY COLLECTION LOOP
     # ======================================
 
     async def latency_loop(self):
 
-        while True:
+        while not self.stop_event.is_set():
 
             generation = (
                 anomaly_engine.generation()
@@ -407,24 +518,31 @@ class TelemetryService:
 
             try:
 
-                # Reuse existing latency collector.
-                # Every new measurement is forwarded
-                # to the anomaly detection engine.
-
-                self.latency = await asyncio.to_thread(
+                result = await asyncio.to_thread(
 
                     collect_with_alerts,
 
                     "latency",
 
-                    get_latency_information,
+                    get_latency_information
+
                 )
 
+                # Prevent outdated measurements
+                # from replacing the current cache.
+
+                if generation == anomaly_engine.generation():
+
+                    self.latency = result
+
+                else:
+
+                    logger.debug(
+                        "Discarded outdated latency sample"
+                    )
 
             except asyncio.CancelledError:
-
                 raise
-
 
             except Exception:
 
@@ -432,28 +550,41 @@ class TelemetryService:
                     "Latency collection failed"
                 )
 
-                self.latency = {
+                unavailable = {
 
                     "status": "unavailable",
 
                     "error": "Latency collection failed",
 
                     "timestamp": utc_now(),
+
                 }
+
+                if generation == anomaly_engine.generation():
+
+                    self.latency = unavailable
 
                 self.report_unavailable(
 
                     "latency",
 
-                    self.latency,
+                    unavailable,
 
-                    generation,
+                    generation
+
                 )
 
 
-            # Preserve existing latency interval.
+            # Read the latest monitoring configuration.
 
-            await asyncio.sleep(10)
+            if self.stop_event.is_set():
+                break
+
+            monitoring = await get_monitoring_settings()
+
+            await self.wait_interval(
+                monitoring.latency_interval_seconds
+            )
 
 
     # ======================================
@@ -471,6 +602,7 @@ class TelemetryService:
             "latency": self.latency,
 
             "timestamp": utc_now(),
+
         }
 
 
