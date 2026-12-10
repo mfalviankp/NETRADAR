@@ -12,9 +12,8 @@
 - 77 tes backend lulus, termasuk pengujian pengaturan atomik, siklus hidup alert, freshness dengan interval maksimum, guard HTTP/WebSocket, serta pemeliharaan SQLite sementara melalui API.
 - TypeScript dan build Vite lulus. Lint lulus dengan 8 peringatan yang sudah ada. Vite melaporkan satu chunk JavaScript di atas 500 kB.
 - Browser lokal menampilkan koneksi WebSocket, opsi retensi 7/14/30 hari, database siap, writer aktif, ukuran database, jumlah record, dan pilihan tema. Pengamatan browser bersifat baca saja.
-- Audit source notifikasi memeriksa sinkronisasi pengaturan tersimpan dan pencegahan replay ketika snapshot awal diterima, koneksi kembali aktif, atau identitas engine berganti. Pengiriman notifikasi OS dan izin browser belum diuji langsung.
-- Build image Docker belum diverifikasi karena perintah Docker tidak tersedia pada host. Startup saat login belum didaftarkan karena akan mengubah konfigurasi Windows. Peluncur lulus uji HTTP frontend, health, settings, status SQLite, dan shutdown writer dengan port loopback yang dialokasikan khusus untuk uji serta data sementara.
+- Tes Chrome pada Windows memakai profil sementara dan alert sintetis. Browser melaporkan event `show` untuk alert kritis. Tes juga memeriksa pencegahan replay saat snapshot awal dan restart engine, penapisan warning, penanganan pemulihan, serta penolakan pengiriman tanpa izin.
+- GitHub Actions berhasil membangun image frontend Docker dan memuat halaman serta aset JavaScript dari port loopback.
+- Runner Windows berhasil mendaftarkan pemicu logon, menjalankan aksi Task Scheduler sesuai permintaan, dan memeriksa health API serta halaman dashboard. Tes peluncur lokal dengan SQLite sementara juga memverifikasi shutdown writer. Task Scheduler pada perangkat pengguna perlu dikonfigurasi jika fitur startup saat login akan digunakan.
 
-## Publikasi
-
-Versi frontend dan API sudah diselaraskan ke 1.0.0. Catatan ini disiapkan di checkout lokal. Sebelum publikasi, verifikasi build image Docker di host yang memiliki Docker, verifikasi pemicu startup saat login bila akan dipakai, dan uji notifikasi desktop pada profil browser yang memang dipakai untuk pengujian.
+[Hasil verifikasi GitHub Actions](https://github.com/mfalviankp/NETRADAR/actions/workflows/verify-release.yml)

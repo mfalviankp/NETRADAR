@@ -27,7 +27,7 @@ jobs:
           test -n "$asset"
           curl -fsS "http://$address$asset" >/dev/null
 
-  windows-startup:
+  windows-verification:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -52,6 +52,11 @@ jobs:
       - name: Run backend regression tests
         working-directory: backend
         run: ./.venv/Scripts/python.exe -m unittest discover -s tests
+      - name: Verify notifications in Chrome
+        working-directory: frontend
+        env:
+          NETRADAR_BROWSER_CHANNEL: chrome
+        run: npm.cmd run test:browser
       - name: Verify Windows logon task action
         shell: pwsh
         run: |

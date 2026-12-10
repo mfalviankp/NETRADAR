@@ -72,7 +72,7 @@ docker build -t netradar-frontend:1.0.0 .
 docker run --rm -p 127.0.0.1:5173:80 netradar-frontend:1.0.0
 ```
 
-Build image Docker masih perlu diverifikasi pada host yang memiliki Docker. Browser di host Windows mengakses API melalui loopback host. Linux container memakai antarmuka virtualnya sendiri dan tidak dapat mengakses kolektor native Wi-Fi Windows melalui konfigurasi ini.
+Browser di host Windows mengakses API melalui loopback host. Linux container memakai antarmuka virtualnya sendiri dan tidak dapat mengakses kolektor native Wi-Fi Windows melalui konfigurasi ini.
 
 ## Data dan privasi
 
@@ -92,4 +92,11 @@ npm.cmd --prefix frontend run lint
 npm.cmd --prefix frontend run build
 ```
 
-Verifikasi kandidat v1.0.0 mencatat 77 tes backend lulus, build TypeScript/Vite lulus, dan dashboard lokal telah diperiksa. Tes penghapusan memakai SQLite sementara. Lihat [catatan verifikasi rilis](docs/release-v1.0.0.md) untuk cakupan dan pemeriksaan yang masih terbuka.
+Untuk menguji notifikasi pada Windows dengan Chrome terpasang, jalankan ini setelah build.
+
+```powershell
+$env:NETRADAR_BROWSER_CHANNEL = 'chrome'
+npm.cmd --prefix frontend run test:browser
+```
+
+Workflow **Verify release** menguji image Docker, suite backend, notifikasi Chrome, dan peluncur dari Task Scheduler pada runner GitHub. Tes penghapusan memakai SQLite sementara. [Catatan verifikasi rilis](docs/release-v1.0.0.md)
