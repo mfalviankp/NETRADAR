@@ -1,0 +1,89 @@
+name: Verify release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --tag netradar-verification .
+      - name: Verify frontend image
+        shell: bash
+        run: |
+          docker run -d --name netradar-verification -p 127.0.0.1::80 netradar-verification
+          trap 'docker rm -f netradar-verification >/dev/null' EXIT
+          address="$(docker port netradar-verification 80/tcp)"
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "http://$address/" > index.html
+          grep -q '<title>NETRADAR</title>' index.html
+          asset="$(grep -oE '/assets/[^"]+[.]js' index.html | head -n 1)"
+          test -n "$asset"
+          curl -fsS "http://$address$asset" >/dev/null
+
+  windows-startup:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install and build
+        shell: pwsh
+        run: |
+          python -m venv backend/.venv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./backend/.venv/Scripts/python.exe -m pip install -r backend/requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd --prefix frontend ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd --prefix frontend run build
+          exit $LASTEXITCODE
+      - name: Run backend regression tests
+        working-directory: backend
+        run: ./.venv/Scripts/python.exe -m unittest discover -s tests
+      - name: Verify Windows logon task action
+        shell: pwsh
+        run: |
+          $script = (Resolve-Path -LiteralPath './scripts/start-netradar.ps1').Path
+          $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+          $name = 'NETRADAR-GitHub-Actions-' + [guid]::NewGuid().ToString()
+          $action = New-ScheduledTaskAction -Execute (Get-Process -Id $PID).Path -Argument ('-NoProfile -NonInteractive -File "{0}"' -f $script)
+          $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+          $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
+          try {
+            Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal | Out-Null
+            Start-ScheduledTask -TaskName $name
+            $elapsed = [Diagnostics.Stopwatch]::StartNew()
+            $health = $null
+            while ($elapsed.Elapsed.TotalSeconds -lt 45) {
+              try {
+                $health = Invoke-RestMethod http://127.0.0.1:8000/api/health -TimeoutSec 2
+                if ($health.status -eq 'healthy') { break }
+              } catch {}
+              Start-Sleep -Seconds 1
+            }
+            if ($health.status -ne 'healthy') {
+              Get-ScheduledTaskInfo -TaskName $name | Format-List
+              throw 'The scheduled launcher did not start the API.'
+            }
+            $dashboard = Invoke-WebRequest http://127.0.0.1:5173/ -TimeoutSec 5
+            if ($dashboard.Content -notmatch '<title>NETRADAR</title>') {
+              throw 'The scheduled launcher did not serve the dashboard.'
+            }
+          } finally {
+            if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
+              Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+              Unregister-ScheduledTask -TaskName $name -Confirm:$false
+            }
+          }
